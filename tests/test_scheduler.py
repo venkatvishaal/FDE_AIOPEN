@@ -12,6 +12,15 @@ class FakeSchedulerStore:
         self.rows = rows
         self.sent_reminders: list[tuple[str, str]] = []
         self.handed_off: list[tuple[str, str]] = []
+        self.first: list[tuple[str, str]] = []
+
+    def list_new(self, limit: int = 50) -> list[dict[str, Any]]:
+        return [r for r in self.rows if r["state"] == "new"][:limit]
+
+    def send_first(self, conv: dict[str, Any], text: str) -> bool:
+        conv["state"] = "awaiting_reply"
+        self.first.append((conv["id"], text))
+        return True
 
     def list_awaiting_reply(self, limit: int = 200) -> list[dict[str, Any]]:
         return [r for r in self.rows if r["state"] == "awaiting_reply"][:limit]
@@ -106,3 +115,23 @@ def test_scheduler_one_reminder_then_desk_skips_opt_out() -> None:
     assert [x[0] for x in store.handed_off] == ["c-active"]
     assert rows[0]["state"] == "desk"
     assert rows[1]["reminded_at"] is None
+
+
+def test_scheduler_contacts_new_customer_once() -> None:
+    t0 = datetime(2026, 12, 21, 10, 0, tzinfo=IST)
+    row = {
+        "id": "c-new",
+        "ndr_id": "NDR3",
+        "awb": "DLV10003",
+        "brand": "Plum",
+        "item_name": "Serum",
+        "cod_amount": 599,
+        "language": "en",
+        "state": "new",
+        "created_at": t0,
+    }
+    store = FakeSchedulerStore([row])
+    assert run_tick(store=store, now=t0)["contacted"] == 1
+    assert run_tick(store=store, now=t0)["contacted"] == 0
+    ((_, text),) = store.first
+    assert all(fact in text for fact in ("Plum", "Serum", "599", "0003"))

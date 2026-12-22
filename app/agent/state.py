@@ -343,7 +343,8 @@ def handle_turn(
             model_res = llm_client.classify(conv.reason_code, conv.customer_turns, pii=pii)
             if model_res is not None:
                 conv.decided_by_llm += 1
-                intent = model_res.intent
+                # The model may read a reply, but only an explicit yes can authorise a write.
+                intent = "unclear" if model_res.intent == "confirm_yes" else model_res.intent
                 day_offset = model_res.day_offset
                 weekday = model_res.weekday
                 slot = model_res.slot
@@ -496,7 +497,10 @@ def handle_turn(
         conv.bot_messages.append(reply)
         return [reply]
 
-    reply = render_safe(conv.language, "clarify", **fmt)
+    if intent == "unclear" and conv.state == "awaiting_confirm" and conv.pending_action:
+        reply = _confirm_prompt(conv, conv.pending_action)
+    else:
+        reply = render_safe(conv.language, "clarify", **fmt)
     conv.bot_messages.append(reply)
     return [reply]
 

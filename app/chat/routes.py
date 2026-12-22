@@ -14,7 +14,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 
 from app.agent.parser import parse
-from app.agent.state import AgentState, handle_turn, transition
+from app.agent.state import AgentState, handle_turn
 from app.chat.channel import (
     record_customer_message,
     render_message,
@@ -28,7 +28,7 @@ from app.db.repo import (
     list_messages,
     list_sample_previews,
     save_agent_turn,
-    update_conversation_state,
+    start_conversation,
 )
 from app.llm.cache import PostgresLLMCache
 from app.llm.client import LLMClient
@@ -118,12 +118,9 @@ def _ensure_first_message(conv: dict[str, Any]) -> list[dict[str, Any]]:
             cod_amount=conv["cod_amount"],
             awb_last4=conv["awb_last4"],
         )
-        msg = send_bot_message(conv["id"], first_text)
-        messages.append(msg)
-        next_state = transition("new", "contacted")
-        next_state = transition(next_state, "awaiting_reply")
-        update_conversation_state(conv["id"], next_state)
-        conv["state"] = next_state
+        start_conversation(conv["id"], first_text)
+        messages = list_messages(conv["id"])
+        conv["state"] = "awaiting_reply"
         logger.info(
             json.dumps(
                 {
@@ -162,6 +159,8 @@ def _load_agent(conv: dict[str, Any], history: list[dict[str, Any]]) -> AgentSta
     state = conv["state"]
     if saved.get("in_flight") and state == "awaiting_confirm":
         state = "resolved"
+    elif state == "desk" and conv.get("outcome") == "no_reply" and saved.get("pending_action"):
+        state = "awaiting_confirm"
     elif state == "desk" or (state == "awaiting_confirm" and not saved.get("pending_action")):
         state = "awaiting_reply"
     return AgentState(

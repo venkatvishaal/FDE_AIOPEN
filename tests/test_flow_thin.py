@@ -107,16 +107,10 @@ def test_thin_chat_flow_with_enqueued_outbox(monkeypatch: Any) -> None:
         store["messages"].append(msg)
         return msg
 
-    def fake_update_state(
-        _conv_id: str,
-        state: str,
-        *,
-        outcome: str | None = None,
-        resolved: bool = False,
-    ) -> None:
-        store["conv"]["state"] = state
-        if outcome is not None:
-            store["conv"]["outcome"] = outcome
+    def fake_start(conv_id: str, text: str) -> bool:
+        store["conv"]["state"] = "awaiting_reply"
+        fake_add_msg(conv_id, "out", "bot", text)
+        return True
 
     def fake_save_turn(_conv_id: str, *, only_if_state: str | None = None, **fields: Any) -> None:
         store["conv"].update(fields)
@@ -139,7 +133,7 @@ def test_thin_chat_flow_with_enqueued_outbox(monkeypatch: Any) -> None:
     monkeypatch.setattr(chat_routes, "get_conversation_by_token", fake_get_conv)
     monkeypatch.setattr(chat_routes, "list_messages", fake_list_msgs)
     monkeypatch.setattr(chat_channel, "add_message", fake_add_msg)
-    monkeypatch.setattr(chat_routes, "update_conversation_state", fake_update_state)
+    monkeypatch.setattr(chat_routes, "start_conversation", fake_start)
     monkeypatch.setattr(chat_routes, "save_agent_turn", fake_save_turn)
     monkeypatch.setattr(chat_routes, "get_pii", lambda _ndr_id: {})
     monkeypatch.setattr(chat_routes, "_llm_client", lambda: None)

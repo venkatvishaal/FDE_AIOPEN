@@ -407,6 +407,29 @@ def add_message(
     }
 
 
+def start_conversation(conversation_id: str, first_text: str) -> bool:
+    """Send the first message once. False if the chat page or scheduler already did."""
+    ts = now_ist()
+    with get_conn() as conn:
+        with conn.transaction():
+            updated = conn.execute(
+                "UPDATE conversation SET state = 'awaiting_reply' WHERE id = %s AND state = 'new'",
+                (conversation_id,),
+            )
+            if updated.rowcount != 1:
+                return False
+            conn.execute(
+                """
+                INSERT INTO message (
+                    id, conversation_id, direction, author, text, masked_text, created_at
+                )
+                VALUES (%s, %s, 'out', 'bot', %s, %s, %s)
+                """,
+                (str(uuid.uuid4()), conversation_id, first_text, first_text, ts),
+            )
+    return True
+
+
 def update_conversation_state(
     conversation_id: str,
     state: str,

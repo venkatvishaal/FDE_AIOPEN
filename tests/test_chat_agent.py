@@ -207,3 +207,31 @@ def test_unclear_message_reaches_model_masked(chat: Chat) -> None:
     assert len(chat.prompts) == 1
     assert "Kavya" not in chat.prompts[0]
     assert "9167021521" not in chat.prompts[0]
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["ok wait, I am not sure", "yes but not now", "ha ha", "sure, who is this?", "ok cancel"],
+)
+def test_hedged_yes_writes_nothing_and_asks_again(chat: Chat, text: str) -> None:
+    # Even a model that reads the reply as a yes cannot authorise the write.
+    chat.model_reply = '{"intent":"confirm_yes","language":"en","confidence":0.99}'
+    (prompt,) = chat.say("I never ordered this. Cancel it.")
+    assert chat.say(text) == [prompt]
+    assert chat.writes == []
+    chat.say("yes")
+    assert chat.writes == [{"type": "rto", "reason": "not_ordered"}]
+
+
+@pytest.mark.parametrize("text", ["Yes, correct", "ha", "ok thanks", "Haan ji", "ठीक है", "ஆம், சரி"])
+def test_plain_yes_confirms(chat: Chat, text: str) -> None:
+    chat.say("tomorrow evening")
+    chat.say(text)
+    assert len(chat.writes) == 1
+
+
+def test_late_yes_after_no_reply_handoff_still_confirms(chat: Chat) -> None:
+    chat.say("tomorrow evening")
+    chat.conv.update(state="desk", owner="desk", outcome="no_reply")
+    chat.say("yes")
+    assert len(chat.writes) == 1

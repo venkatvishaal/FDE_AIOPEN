@@ -10,18 +10,48 @@ from app.agent.replies import render_safe
 from app.clock import now_ist
 from app.config import get_settings
 from app.db.conn import get_conn
-from app.db.repo import add_message
+from app.db.repo import add_message, start_conversation
 
 logger = logging.getLogger(__name__)
+
+# A booking the customer already confirmed belongs to the outbox writer, not to follow-ups.
+_WAITING_SQL = """
+    state IN ('awaiting_reply', 'awaiting_confirm')
+    AND COALESCE((agent_state->>'in_flight')::boolean, false) = false
+"""
 
 
 class PostgresSchedulerStore:
     """Postgres-backed store for reminder and desk hand-off ticks."""
 
-    def list_awaiting_reply(self, limit: int = 200) -> list[dict[str, Any]]:
+    def list_new(self, limit: int = 50) -> list[dict[str, Any]]:
         with get_conn() as conn:
             rows = conn.execute(
                 """
+                SELECT c.id, c.ndr_id, c.language, n.brand, n.item_name, n.cod_amount, n.awb
+                FROM conversation c
+                JOIN ndr n ON n.ndr_id = c.ndr_id
+                WHERE c.state = 'new' AND c.owner = 'bot' AND n.status = 'open'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM opt_out o
+                      JOIN pii_vault p ON p.phone_hash = o.phone_hash
+                      WHERE p.ndr_id = c.ndr_id
+                  )
+                ORDER BY n.attempt_no DESC, n.attempted_at DESC
+                LIMIT %s
+                """,
+                (limit,),
+            ).fetchall()
+        return [{**r, "id": str(r["id"])} for r in rows]
+
+    def send_first(self, conv: dict[str, Any], text: str) -> bool:
+        return start_conversation(conv["id"], text)
+
+    # shortcut: loads every waiting chat per tick, filter by due time in SQL past 5,000 open.
+    def list_awaiting_reply(self, limit: int = 5000) -> list[dict[str, Any]]:
+        with get_conn() as conn:
+            rows = conn.execute(
+                f"""
                 SELECT c.id, c.ndr_id, c.language, c.state, c.reminded_at, c.created_at,
                        n.brand, n.item_name, n.cod_amount, n.awb,
                        p.phone_hash,
@@ -29,12 +59,16 @@ class PostgresSchedulerStore:
                            SELECT 1 FROM opt_out o WHERE o.phone_hash = p.phone_hash
                        ) AS is_opted_out,
                        (
-                           SELECT MAX(m.created_at) FROM message m WHERE m.conversation_id = c.id
+                           -- The reminder must not restart the hand-off clock.
+                           SELECT MAX(m.created_at) FROM message m
+                           WHERE m.conversation_id = c.id
+                             AND (c.reminded_at IS NULL OR m.author <> 'bot'
+                                  OR m.created_at < c.reminded_at)
                        ) AS last_message_at
                 FROM conversation c
                 JOIN ndr n ON n.ndr_id = c.ndr_id
                 LEFT JOIN pii_vault p ON p.ndr_id = c.ndr_id
-                WHERE c.state = 'awaiting_reply' AND c.owner = 'bot'
+                WHERE {_WAITING_SQL} AND c.owner = 'bot'
                 ORDER BY c.created_at ASC
                 LIMIT %s
                 """,
@@ -53,10 +87,10 @@ class PostgresSchedulerStore:
             with conn.transaction():
                 # Guard inside DB so a second reminder can never be sent.
                 updated = conn.execute(
-                    """
+                    f"""
                     UPDATE conversation
                     SET reminded_at = %s
-                    WHERE id = %s AND state = 'awaiting_reply' AND reminded_at IS NULL
+                    WHERE id = %s AND {_WAITING_SQL} AND reminded_at IS NULL
                     """,
                     (ts, conv["id"]),
                 )
@@ -68,16 +102,25 @@ class PostgresSchedulerStore:
         with get_conn() as conn:
             with conn.transaction():
                 updated = conn.execute(
-                    """
+                    f"""
                     UPDATE conversation
                     SET state = 'desk', owner = 'desk', outcome = 'no_reply'
-                    WHERE id = %s AND state = 'awaiting_reply'
+                    WHERE id = %s AND {_WAITING_SQL}
                     """,
                     (conv["id"],),
                 )
                 if updated.rowcount != 1:
                     return
         add_message(conv["id"], "out", "bot", text, masked_text=text)
+
+
+def _facts(conv: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "brand": conv.get("brand") or "",
+        "item": conv.get("item_name") or "parcel",
+        "cod_amount": conv.get("cod_amount") or 0,
+        "awb_last4": conv.get("awb_last4") or str(conv.get("awb") or "")[-4:],
+    }
 
 
 def run_tick(
@@ -87,14 +130,20 @@ def run_tick(
     reminder_after_min: int | None = None,
     handoff_after_min: int | None = None,
 ) -> dict[str, int]:
-    """Send at most one reminder or move unanswered conversations to desk."""
+    """Contact new customers, remind at most once, or move unanswered chats to desk."""
     settings = get_settings()
     active_store = store if store is not None else PostgresSchedulerStore()
     ts = now if now is not None else now_ist()
     rem_min = reminder_after_min if reminder_after_min is not None else settings.REMINDER_AFTER_MIN
     hand_min = handoff_after_min if handoff_after_min is not None else settings.HANDOFF_AFTER_MIN
 
-    stats = {"reminded": 0, "handed_off": 0, "skipped_opt_out": 0}
+    stats = {"contacted": 0, "reminded": 0, "handed_off": 0, "skipped_opt_out": 0}
+
+    for conv in active_store.list_new():
+        text = render_safe(str(conv.get("language") or "en"), "first_message", **_facts(conv))
+        if active_store.send_first(conv, text):
+            stats["contacted"] += 1
+
     rows = active_store.list_awaiting_reply()
 
     for conv in rows:
@@ -106,12 +155,7 @@ def run_tick(
         if anchor is None:
             continue
         elapsed_min = (ts - anchor).total_seconds() / 60.0
-        fmt = {
-            "brand": conv.get("brand") or "",
-            "item": conv.get("item_name") or "parcel",
-            "cod_amount": conv.get("cod_amount") or 0,
-            "awb_last4": conv.get("awb_last4") or str(conv.get("awb") or "")[-4:],
-        }
+        fmt = _facts(conv)
 
         if elapsed_min >= hand_min:
             text = render_safe(str(conv.get("language") or "en"), "handoff_desk", **fmt)

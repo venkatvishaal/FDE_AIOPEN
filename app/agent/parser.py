@@ -144,10 +144,14 @@ _WEEKDAY_PATTERNS: list[
     (re.compile(r"\b(?:saturday|sat|shaniwar)\b|शनिवार|சனி", re.IGNORECASE), "sat"),
 ]
 
+# The whole message must be a yes: "ok wait" or "yes but not now" must never trigger a write.
+_YES = (
+    r"haan|han|haa|yes|yep|yeah|ok|okay|sahi|theek|thik|confirm|confirmed|ji|sure|correct|"
+    r"ஆம்|சரி|हाँ|हां|जी|ठीक|सही"
+)
+_YES_FILLER = r"hai|है|please|pls|bhai|bhaiya|thanks"
 _CONFIRM_YES_RE = re.compile(
-    r"^\s*(?:haan|han|ha|haa|yes|yep|yeah|ok|okay|sahi hai|theek hai|thik hai|"
-    r"confirm|confirmed|ji haan|ji|sure|correct|ஆம்|சரி|हाँ|हां|जी हाँ|ठीक है)"
-    r"(?=$|[\s,.।!?:;])",
+    rf"^\s*(?:ha|{_YES})(?:[\s,.।!]+(?:{_YES}|{_YES_FILLER}))*[\s,.।!]*$",
     re.IGNORECASE,
 )
 
