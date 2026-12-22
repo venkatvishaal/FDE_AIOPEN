@@ -54,12 +54,20 @@ class AuthRateLimiter:
 auth_limiter = AuthRateLimiter()
 
 
+def _client_ip(request: Request) -> str:
+    """The visitor's address. On Render the socket peer is a proxy that everyone shares."""
+    # Cloudflare sets this header and refuses requests that forge it. The first
+    # X-Forwarded-For entry can be forged, so it is not used.
+    forwarded = request.headers.get("cf-connecting-ip")
+    return forwarded or (request.client.host if request.client else "unknown")
+
+
 def require_desk_auth(
     request: Request,
     credentials: Annotated[HTTPBasicCredentials | None, Depends(security)],
 ) -> str:
     """Verify HTTP Basic credentials in constant time with per-IP lockout."""
-    ip = request.client.host if request.client else "unknown"
+    ip = _client_ip(request)
     if auth_limiter.is_locked(ip):
         raise HTTPException(status_code=429, detail="Too many failed login attempts")
 

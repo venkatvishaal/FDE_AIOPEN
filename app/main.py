@@ -17,7 +17,7 @@ from pydantic import BaseModel
 from app.agent.scheduler import scheduler_loop
 from app.chat.routes import router as chat_router
 from app.config import get_settings
-from app.db.conn import check_db
+from app.db.conn import check_db, close_pool
 from app.desk.routes import router as desk_router
 from app.llm.cache import PostgresLLMCache
 from app.logging import configure_logging
@@ -75,6 +75,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
+        close_pool()
 
 
 _ = poll_loop  # retained import for clarity

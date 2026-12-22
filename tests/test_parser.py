@@ -69,6 +69,12 @@ def test_language_detection_over_95pct_on_gold() -> None:
         "मैसेज बंद करो",
         "மெசேஜ் அனுப்பாதீர்கள்",
         "செய்தி அனுப்ப வேண்டாம்",
+        "No more messages please",
+        "please, no more of your texts",
+        "I don't want any more messages",
+        "messages nahi chahiye",
+        "मैसेज नहीं चाहिए",
+        "மெசேஜ் வேண்டாம்",
     ],
 )
 def test_opt_out_phrasings(text: str) -> None:
@@ -85,6 +91,12 @@ def test_opt_out_phrasings(text: str) -> None:
         ("cancel karo, nahi chahiye", "rto_not_wanted"),
         ("no cash, not tomorrow, send upi link", "prepaid"),
         ("don't cancel it", "confirm_no"),
+        ("no, that's wrong", "confirm_no"),
+        ("nahi bhai", "confirm_no"),
+        ("no more messages from the courier since monday", "reattempt"),
+        ("no idea who you are", "unclear"),
+        ("no one at my house ordered this", "rto_not_ordered"),
+        ("wrong address, my house is 12 Lake Road", "address_update"),
         ("yes, not tomorrow", "confirm_no"),
         ("order cancel mat karo", "confirm_no"),
         ("कल नहीं", "confirm_no"),
@@ -93,6 +105,11 @@ def test_opt_out_phrasings(text: str) -> None:
 )
 def test_similar_phrases_keep_their_meaning(text: str, intent: str) -> None:
     assert parse(text).intent == intent
+
+
+def test_off_topic_word_about_the_parcel_goes_to_the_model() -> None:
+    assert parse("any news on my parcel?").confidence < 0.7
+    assert parse("any cricket news?").confidence >= 0.7
 
 
 @pytest.mark.parametrize(

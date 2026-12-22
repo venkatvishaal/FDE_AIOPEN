@@ -81,6 +81,23 @@ def _setup_desk_env(monkeypatch: Any) -> dict[str, Any]:
     return state
 
 
+def test_wrong_passwords_lock_out_only_that_visitor(monkeypatch: Any) -> None:
+    _setup_desk_env(monkeypatch)
+    from app.main import app
+
+    monkeypatch.setattr(desk_routes, "list_conversations_db", lambda **_kw: [])
+
+    def status(password: str, ip: str) -> int:
+        return client.get(
+            "/desk/api/conversations", auth=("desk", password), headers={"CF-Connecting-IP": ip}
+        ).status_code
+
+    with TestClient(app) as client:
+        assert [status("wrong", "203.0.113.1") for _ in range(10)] == [401] * 10
+        assert status("desk-pass-123456", "203.0.113.1") == 429
+        assert status("desk-pass-123456", "203.0.113.2") == 200
+
+
 def test_desk_auth_lock_sunday_and_promise_guards(monkeypatch: Any) -> None:
     now = datetime(2026, 12, 26, 11, 0, tzinfo=IST)  # Saturday
     state = _setup_desk_env(monkeypatch)

@@ -27,135 +27,17 @@ def _raw_without_pii(event: dict[str, Any]) -> str:
     return json.dumps(kept, ensure_ascii=False)
 
 
-def _upsert_one_with_conn(
-    conn: Any,
-    event: dict[str, Any],
-    *,
-    tenant: str,
-    phone_salt: str,
-) -> tuple[bool, str]:
-    ndr_id = str(event["ndr_id"])
-    awb = str(event["awb"])
-    brand = str(event.get("brand") or "")
-    reason_code = str(event.get("reason_code") or "")
-    attempt_no = int(event.get("attempt_no") or 1)
-    attempted_at = event["attempted_at"]
-    payment_mode = str(event.get("payment_mode") or "COD")
-    cod_amount = int(event.get("cod_amount") or 0)
-
-    address = event.get("address") or {}
-    city = str(address.get("city") or "")
-    pincode = str(address.get("pincode") or "")
-    line1 = str(address.get("line1") or "")
-
-    customer = event.get("customer") or {}
-    name = str(customer.get("name") or "")
-    phone = str(customer.get("phone") or "")
-    preferred_language = customer.get("preferred_language")
-    phone_h = hash_phone(phone, phone_salt)
-
-    items = event.get("items") or []
-    item_name = str(items[0].get("name") or "") if items else ""
-    status = str(event.get("status") or "open")
-    language = pick_language(preferred_language, city)
-
-    conn.execute(
-        """
-        INSERT INTO ndr (
-            ndr_id, awb, tenant, brand, reason_code, attempt_no, attempted_at,
-            payment_mode, cod_amount, city, pincode, preferred_language,
-            item_name, status, raw, updated_at
-        ) VALUES (
-            %s, %s, %s, %s, %s, %s, %s,
-            %s, %s, %s, %s, %s,
-            %s, %s, %s::jsonb, now()
-        )
-        ON CONFLICT (ndr_id) DO UPDATE SET
-            brand = EXCLUDED.brand,
-            reason_code = EXCLUDED.reason_code,
-            attempt_no = EXCLUDED.attempt_no,
-            attempted_at = EXCLUDED.attempted_at,
-            payment_mode = EXCLUDED.payment_mode,
-            cod_amount = EXCLUDED.cod_amount,
-            city = EXCLUDED.city,
-            pincode = EXCLUDED.pincode,
-            preferred_language = EXCLUDED.preferred_language,
-            item_name = EXCLUDED.item_name,
-            status = EXCLUDED.status,
-            raw = EXCLUDED.raw,
-            updated_at = now()
-        """,
-        (
-            ndr_id,
-            awb,
-            tenant,
-            brand,
-            reason_code,
-            attempt_no,
-            attempted_at,
-            payment_mode,
-            cod_amount,
-            city,
-            pincode,
-            preferred_language,
-            item_name,
-            status,
-            _raw_without_pii(event),
-        ),
-    )
-
-    conn.execute(
-        """
-        INSERT INTO pii_vault (ndr_id, phone, phone_hash, name, line1)
-        VALUES (%s, %s, %s, %s, %s)
-        ON CONFLICT (ndr_id) DO UPDATE SET
-            phone = EXCLUDED.phone,
-            phone_hash = EXCLUDED.phone_hash,
-            name = EXCLUDED.name,
-            line1 = EXCLUDED.line1
-        """,
-        (ndr_id, phone, phone_h, name, line1),
-    )
-
-    existing = conn.execute(
-        "SELECT id FROM conversation WHERE ndr_id = %s",
-        (ndr_id,),
-    ).fetchone()
-    if existing:
-        return False, str(existing["id"])
-
-    conv_id = str(uuid.uuid4())
-    token = secrets.token_urlsafe(32)
-    conn.execute(
-        """
-        INSERT INTO conversation (
-            id, ndr_id, token, language, state, owner, address_changes, created_at
-        ) VALUES (%s, %s, %s, %s, 'new', 'bot', 0, %s)
-        """,
-        (conv_id, ndr_id, token, language, now_ist()),
-    )
-    return True, conv_id
-
-
-def upsert_ndr_event(
-    event: dict[str, Any],
-    *,
-    tenant: str = "default",
-    phone_salt: str = "",
-) -> tuple[bool, str]:
-    """Upsert an NDR event, its PII vault row, and ensure a conversation exists."""
-    with get_conn() as conn:
-        with conn.transaction():
-            return _upsert_one_with_conn(conn, event, tenant=tenant, phone_salt=phone_salt)
-
-
 def upsert_ndr_batch(
     events: list[dict[str, Any]],
     *,
     tenant: str = "default",
     phone_salt: str = "",
 ) -> tuple[int, int]:
-    """Upsert a page of NDR events in 3 batched statements (1 transaction per page)."""
+    """Upsert a page of NDR events in batched statements (1 transaction per page).
+
+    A parcel that fails again is chased again: a higher attempt_no reopens its resolved chat,
+    and a new ndr_id for the same AWB closes the older chat.
+    """
     ndr_rows: list[tuple[Any, ...]] = []
     pii_rows: list[tuple[Any, ...]] = []
     conv_rows: list[tuple[Any, ...]] = []
@@ -217,6 +99,25 @@ def upsert_ndr_batch(
     with get_conn() as conn:
         with conn.transaction():
             with conn.cursor() as cur:
+                # Runs before the upsert, which overwrites the attempt_no compared here.
+                # Superseding the old booking lets the same day be booked again.
+                cur.execute(
+                    """
+                    WITH reopened AS (
+                        UPDATE conversation c
+                        SET state = 'new', owner = 'bot', outcome = NULL, resolved_at = NULL,
+                            reminded_at = NULL, agent_state = NULL
+                        FROM ndr n, unnest(%s::text[], %s::int[]) AS e (ndr_id, attempt_no)
+                        WHERE n.ndr_id = c.ndr_id AND e.ndr_id = n.ndr_id
+                          AND e.attempt_no > n.attempt_no
+                          AND c.state = 'resolved' AND c.outcome IS DISTINCT FROM 'rto_initiated'
+                        RETURNING c.ndr_id
+                    )
+                    UPDATE action_intent SET status = 'superseded'
+                    WHERE ndr_id IN (SELECT ndr_id FROM reopened) AND status = 'confirmed'
+                    """,
+                    ([row[0] for row in ndr_rows], [row[5] for row in ndr_rows]),
+                )
                 cur.executemany(
                     """
                     INSERT INTO ndr (
@@ -267,6 +168,20 @@ def upsert_ndr_batch(
                     conv_rows,
                 )
                 created = max(0, cur.rowcount) if cur.rowcount != -1 else 0
+                cur.execute(
+                    """
+                    UPDATE conversation c
+                    SET state = 'closed', outcome = 'superseded'
+                    FROM ndr old
+                    JOIN ndr newer ON newer.tenant = old.tenant AND newer.awb = old.awb
+                                  AND newer.attempted_at > old.attempted_at
+                    WHERE old.ndr_id = c.ndr_id AND old.tenant = %s AND old.awb = ANY(%s)
+                      AND c.owner = 'bot'
+                      AND c.state IN ('new', 'contacted', 'awaiting_reply', 'awaiting_confirm')
+                      AND COALESCE((c.agent_state->>'in_flight')::boolean, false) = false
+                    """,
+                    (tenant, [row[1] for row in ndr_rows]),
+                )
     return len(ndr_rows), created
 
 

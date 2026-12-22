@@ -46,6 +46,8 @@ _STOP_WHOLE_RE = re.compile(
     r"स्टॉप|நிறுத்து)\s*[.!।]*\s*$",
     re.IGNORECASE,
 )
+# What may follow "no more messages": "no more messages from the courier" is not an opt-out.
+_MSG_END = r"(?=\s*(?:$|[.,!;]|(?:please|pls|thanks|ok|to|from\s+(?:you|u|now))\b))"
 _OPT_OUT_PHRASE_RE = re.compile(
     r"(?:^\s*stop\s+bhejna\b.*\b(?:band|stop)\b|"
     r"\b(?:bhejna band karo|unsubscribe|opt[\s-]?out|do not message|don't message|"
@@ -53,9 +55,17 @@ _OPT_OUT_PHRASE_RE = re.compile(
     r"stop\s+(?:messaging|texting|contacting|calling)|"
     r"(?:stop|do not send|don't send)\s+(?:(?:sending|me|us|these|this|the|any|all|your|more)\s+)*"
     r"(?:messages?|msgs?|sms|texts?|whatsapp)|"
+    r"(?:message|msg|sms)s?\s+(?:nahi|nahin)\s+chahiye|"
     r"(?:remove|delete)\s+(?:my|this)\s+(?:phone\s+|mobile\s+)?(?:number|no)|"
     r"(?:message|msg|sms)s?\s+(?:mat|na|nahi|nahin|band)\s+"
     r"(?:karo|karna|karein|kijiye|bhejo|bhejna|bhejiye))\b|"
+    r"(?:^|[.,!;]\s*|\b(?:please|pls|want|send)\s+)no\s+more\s+"
+    r"(?:(?:of|these|those|such|your|any|the)\s+)*"
+    rf"(?:messages?|msgs?|sms|texts?|whatsapp)\b{_MSG_END}|"
+    r"\b(?:don't|do\s+not)\s+want\s+(?:(?:any|more|these|your|to\s+(?:get|receive))\s+)*"
+    rf"(?:messages?|msgs?|sms|texts?|whatsapp)\b{_MSG_END}|"
+    r"(?:मैसेज|मेसेज|संदेश)\s*नहीं\s*चाहिए|"
+    r"(?:செய்தி|மெசேஜ்?)(?:கள்|களை|ஐ)?\s*வேண்டாம்|"
     r"(?:मैसेज|मेसेज|संदेश)\s*(?:मत|ना|न|नहीं|बंद)\s*"
     r"(?:भेजो|भेजें|भेजिए|भेजना|करो|करें|कीजिए|करना)|"
     r"(?:செய்தி|மெசேஜ்?)(?:கள்|களை|ஐ)?\s*(?:நிறுத்து|அனுப்ப(?:ாதீர்கள்|ாதீங்க|\s*வேண்டாம்)))",
@@ -87,8 +97,15 @@ _OFF_TOPIC_RE = re.compile(
     re.IGNORECASE,
 )
 
+# "news on my parcel" may be a real question, so the model gets a look.
+_PARCEL_RE = re.compile(
+    r"\b(?:parcel|package|order|delivery|shipment|courier)\b|पार्सल|ऑर्डर|பார்சல்|ஆர்டர்",
+    re.IGNORECASE,
+)
+
 _RTO_NOT_ORDERED_RE = re.compile(
-    r"(?:\b(?:never ordered|didn't order|did not order|not ordered|"
+    r"(?:\b(?:nobody|no one|none of us)\b[^.,!?]{0,40}\b(?:ordered|bought)\b|"
+    r"\b(?:never ordered|didn't order|did not order|not ordered|"
     r"maine order hi nahi kiya|maine order nahi kiya|order nahi kiya|fake order)\b|"
     r"ऑर्डर\s*नहीं\s*किया|मैंने\s*यह\s*ऑर्डर\s*नहीं\s*किया|"
     r"ஆர்டர்\s*செய்யவில்லை)",
@@ -163,9 +180,11 @@ _CONFIRM_YES_RE = re.compile(
     re.IGNORECASE,
 )
 
+# The same for a no: "no more of these messages" is not an answer to the question asked.
+_NO = r"nahi|nahin|na|no|nope|galat|wrong|change|badlo|இல்லை|வேண்டாம்|नहीं"
+_NO_FILLER = r"that's|that|is|it|not|correct|thanks|thank\s+you|sorry|sir|ji|जी"
 _CONFIRM_NO_RE = re.compile(
-    r"^\s*(?:nahi|nahin|na|no|nope|galat|wrong|change|badlo|இல்லை|வேண்டாம்|नहीं)"
-    r"(?=$|[\s,.।!?:;])",
+    rf"^\s*(?:{_NO})(?:[\s,.।!]+(?:{_NO}|{_NO_FILLER}|{_YES_FILLER}))*[\s,.।!?:;]*$",
     re.IGNORECASE,
 )
 
@@ -275,10 +294,15 @@ def parse(text: str, lang: str = "en") -> ParseResult:
 
     # 5. Off-topic
     if _OFF_TOPIC_RE.search(cleaned):
-        return ParseResult(intent="off_topic", confidence=0.92)
+        sure = not _PARCEL_RE.search(cleaned)
+        return ParseResult(intent="off_topic", confidence=0.92 if sure else 0.6)
 
     # 6. Address update (including lone pincode corrections)
+    # "nobody in my house bought it" has a street word but no number: it is not an address.
     parsed_addr = parse_address(cleaned)
+    refused = _RTO_NOT_ORDERED_RE.search(cleaned) and not re.search(r"\d", cleaned)
+    if refused:
+        return ParseResult(intent="rto_not_ordered", confidence=0.95)
     if parsed_addr is not None or _ADDRESS_HINT_RE.search(cleaned):
         return ParseResult(intent="address_update", confidence=0.95)
 

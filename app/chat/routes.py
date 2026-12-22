@@ -110,7 +110,7 @@ def _serialize_message(msg: dict[str, Any]) -> MessageOut:
 
 def _ensure_first_message(conv: dict[str, Any]) -> list[dict[str, Any]]:
     messages = list_messages(conv["id"])
-    if conv["state"] == "new" and not messages and not conv.get("is_opted_out"):
+    if conv["state"] == "new" and not conv.get("is_opted_out"):
         first_text = render_message(
             conv["language"],
             "first_message",
