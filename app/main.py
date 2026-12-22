@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hmac
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Literal
 
 import psycopg
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -17,7 +18,10 @@ from app.agent.scheduler import scheduler_loop
 from app.chat.routes import router as chat_router
 from app.config import get_settings
 from app.db.conn import check_db
+from app.logging import configure_logging
 from app.outbox.writer import writer_loop
+from app.security import audit
+from app.security.headers import SecurityHeadersMiddleware
 from app.tms.poller import poll_loop
 from app.tms.webhook import router as webhook_router
 
@@ -72,10 +76,20 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 
 _ = poll_loop  # retained import for clarity
+configure_logging()
 app = FastAPI(title="Dellivery NDR rescue desk", lifespan=lifespan)
+app.add_middleware(SecurityHeadersMiddleware)
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
 app.include_router(chat_router)
 app.include_router(webhook_router)
+
+
+@app.get("/admin/audit/verify")
+def admin_audit_verify(x_admin_token: str | None = Header(default=None)) -> dict[str, object]:
+    expected = get_settings().ADMIN_TOKEN
+    if not expected or not x_admin_token or not hmac.compare_digest(x_admin_token, expected):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    return audit.verify_db()
 
 
 @app.exception_handler(psycopg.OperationalError)

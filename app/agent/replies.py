@@ -4,10 +4,25 @@ import json
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
+from app.config import get_settings
 from app.policy.promises import assert_no_promise
 
 MESSAGES_DIR = Path(__file__).resolve().parents[1] / "templates" / "messages"
+
+
+def is_allowed_payment_url(url: str, *, allowed_domains: str | None = None) -> bool:
+    """Return True only if URL uses https and its host matches ALLOWED_PAYMENT_DOMAINS."""
+    raw = allowed_domains if allowed_domains is not None else get_settings().ALLOWED_PAYMENT_DOMAINS
+    domains = {d.strip().lower() for d in raw.split(",") if d.strip()}
+    if not domains or not url:
+        return False
+    parsed = urlparse(url.strip())
+    if parsed.scheme != "https" or not parsed.hostname:
+        return False
+    host = parsed.hostname.lower()
+    return any(host == d or host.endswith(f".{d}") for d in domains)
 
 
 @lru_cache(maxsize=8)

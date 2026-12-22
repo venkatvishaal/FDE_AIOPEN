@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Any, Literal
 
 from app.agent.dates import SundayConflict, resolve
+from app.policy.hijack import check_address_change
 from app.policy.promises import find_promise
 
 VALID_SLOTS = {"morning", "afternoon", "evening"}
@@ -138,6 +139,16 @@ def decide(
             return Handoff("pincode_check_error")
         if not (pincode_result.get("valid") and pincode_result.get("serviceable")):
             return Ask("ask_pincode", {"pincode": pincode})
+
+        hijack_res = check_address_change(
+            conversation,
+            pincode,
+            step_up_answer=proposal.get("step_up_answer"),
+        )
+        if hijack_res.decision == "handoff":
+            return Handoff(hijack_res.reason)
+        if hijack_res.decision == "step_up":
+            return Ask("step_up_verify", {"pincode": pincode})
 
         return Allow(
             {

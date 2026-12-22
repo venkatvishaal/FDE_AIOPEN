@@ -12,6 +12,7 @@
   "rto_initiated": "Done. We have recorded the return request for your {brand} order ({item}, AWB ending {awb_last4}).",
   "sunday_offer": "We do not deliver on Sundays. Would Monday, {next_date} ({slot}) work for you? Reply YES to confirm or pick another day.",
   "ask_pincode": "That pincode ({pincode}) could not be verified as serviceable. Please share a valid 6-digit pincode.",
+  "step_up_verify": "For your safety, this pincode ({pincode}) is in a different region. Please confirm either the item name or the COD amount of your order.",
   "ask_address": "Please share the full delivery address including house/flat number, a nearby landmark, and the 6-digit pincode.",
   "ask_slot": "Please choose a delivery slot: morning, afternoon, or evening.",
   "ask_day": "Please tell us which day you prefer (today, tomorrow, or day after tomorrow, Monday to Saturday).",

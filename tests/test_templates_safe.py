@@ -1,0 +1,44 @@
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+from app.agent.replies import is_allowed_payment_url
+from app.policy.promises import find_promise
+
+MESSAGES_DIR = Path("app/templates/messages")
+URL_RE = re.compile(r"https?://|www\.|\b\w+\.(?:com|in|net|org|ly)\b", re.IGNORECASE)
+URGENCY_FEE_RE = re.compile(
+    r"\b(?:urgent|immediately|hurry|last chance|act now|pay fee|processing fee|extra charge|"
+    r"penalty|suspended|blocked)\b",
+    re.IGNORECASE,
+)
+
+
+def test_all_templates_scam_safe_and_promise_free() -> None:
+    langs = ("en", "hi", "hinglish", "ta")
+    for lang in langs:
+        data = json.loads((MESSAGES_DIR / f"{lang}.json").read_text(encoding="utf-8"))
+        assert data, f"empty template file: {lang}"
+
+        for key, text in data.items():
+            assert not URL_RE.search(text), f"URL in {lang}.{key}: {text}"
+            assert not URGENCY_FEE_RE.search(text), f"Urgency/fee word in {lang}.{key}: {text}"
+            assert find_promise(text) is None, f"Promise phrase in {lang}.{key}: {text}"
+
+        # Outreach & reminder carry verification fields and never-ask line
+        for key in ("first_message", "reminder"):
+            msg = data[key]
+            for placeholder in ("{brand}", "{item}", "{cod_amount}", "{awb_last4}"):
+                assert placeholder in msg, f"Missing {placeholder} in {lang}.{key}"
+            assert "OTP" in msg and "PIN" in msg, f"Missing never-ask line in {lang}.{key}"
+
+
+def test_allowed_payment_domains_check() -> None:
+    allowed = "pay.dellivery.in,rzp.io"
+    assert is_allowed_payment_url("https://pay.dellivery.in/abc", allowed_domains=allowed)
+    assert is_allowed_payment_url("https://checkout.rzp.io/123", allowed_domains=allowed)
+    assert not is_allowed_payment_url("http://pay.dellivery.in/abc", allowed_domains=allowed)
+    assert not is_allowed_payment_url("https://evil-phish.example/pay", allowed_domains=allowed)
+    assert not is_allowed_payment_url("https://pay.dellivery.in/abc", allowed_domains="")

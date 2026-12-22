@@ -79,6 +79,9 @@ class AgentState:
     opted_out: bool = False
     pending_action: dict[str, Any] | None = None
     partial_address: dict[str, Any] | None = None
+    awaiting_step_up: bool = False
+    step_up_passed: bool = False
+    address_changes: int = 0
     customer_turns: list[str] = field(default_factory=list)
     bot_messages: list[str] = field(default_factory=list)
     actions_executed: list[dict[str, Any]] = field(default_factory=list)
@@ -201,7 +204,15 @@ def _handle_address_proposal(
         pin_res = {"pincode": pin, "valid": False, "serviceable": False}
 
     decision = decide(
-        {"state": conv.state, "opted_out": conv.opted_out},
+        {
+            "state": conv.state,
+            "opted_out": conv.opted_out,
+            "city": conv.city,
+            "item_name": conv.item_name,
+            "cod_amount": conv.cod_amount,
+            "address_changes": conv.address_changes,
+            "step_up_passed": conv.step_up_passed,
+        },
         {"type": "address_update", **merged},
         now,
         pincode_result=pin_res,
@@ -220,6 +231,9 @@ def _handle_address_proposal(
             if bad_pin:
                 conv.rejected_pincodes.append(bad_pin)
             return render_safe(conv.language, "ask_pincode", pincode=bad_pin, **fmt)
+        if decision.question_key == "step_up_verify":
+            conv.awaiting_step_up = True
+            return render_safe(conv.language, "step_up_verify", pincode=pin, **fmt)
         return render_safe(conv.language, "ask_address", **fmt)
     return render_safe(conv.language, "ask_address", **fmt)
 
@@ -259,6 +273,39 @@ def handle_turn(
         lambda p: {"pincode": p, "valid": len(p) == 6 and p.isdigit(), "serviceable": True}
     )
     fmt = _base_fmt(conv)
+
+    # If waiting for cross-region address step-up answer, verify before anything else.
+    if conv.awaiting_step_up and conv.partial_address:
+        conv.awaiting_step_up = False
+        decision = decide(
+            {
+                "state": conv.state,
+                "opted_out": conv.opted_out,
+                "city": conv.city,
+                "item_name": conv.item_name,
+                "cod_amount": conv.cod_amount,
+                "address_changes": conv.address_changes,
+            },
+            {
+                "type": "address_update",
+                **conv.partial_address,
+                "step_up_answer": text,
+            },
+            now,
+            pincode_result={"valid": True, "serviceable": True},
+        )
+        if isinstance(decision, Allow):
+            conv.step_up_passed = True
+            conv.pending_action = decision.action
+            conv.state = "awaiting_confirm"
+            reply = _confirm_prompt(conv, decision.action)
+            conv.bot_messages.append(reply)
+            return [reply]
+        conv.state = "desk"
+        conv.outcome = "step_up_failed"
+        reply = render_safe(conv.language, "handoff_desk", **fmt)
+        conv.bot_messages.append(reply)
+        return [reply]
 
     # Fast-path deterministic parse first.
     parsed = parse(text, conv.language)
@@ -303,7 +350,15 @@ def handle_turn(
     if conv.state == "awaiting_confirm" and conv.pending_action is not None:
         if intent == "confirm_yes":
             decision = decide(
-                {"state": conv.state, "opted_out": conv.opted_out},
+                {
+                    "state": conv.state,
+                    "opted_out": conv.opted_out,
+                    "city": conv.city,
+                    "item_name": conv.item_name,
+                    "cod_amount": conv.cod_amount,
+                    "address_changes": conv.address_changes,
+                    "step_up_passed": conv.step_up_passed,
+                },
                 conv.pending_action,
                 now,
                 pincode_result={"valid": True, "serviceable": True}
@@ -313,6 +368,8 @@ def handle_turn(
             if isinstance(decision, Allow):
                 pending = conv.pending_action
                 conv.pending_action = None
+                if pending.get("type") == "address_update":
+                    conv.address_changes += 1
                 reply = _execute_action(conv, pending, enqueue_fn)
                 conv.bot_messages.append(reply)
                 return [reply]

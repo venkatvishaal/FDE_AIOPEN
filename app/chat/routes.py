@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
+import time
+from collections import defaultdict, deque
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request
@@ -33,6 +36,43 @@ logger = logging.getLogger(__name__)
 templates = Jinja2Templates(directory="app/templates")
 
 router = APIRouter()
+
+CHAT_RATE_LIMIT = 20
+CHAT_RATE_WINDOW_SEC = 60.0
+
+
+class TokenRateLimiter:
+    """Sliding-window rate limit: 20 requests/min per chat token (SECURITY.md S12)."""
+
+    def __init__(self, limit: int = CHAT_RATE_LIMIT, window: float = CHAT_RATE_WINDOW_SEC) -> None:
+        self.limit = limit
+        self.window = window
+        self._hits: dict[str, deque[float]] = defaultdict(deque)
+        self._lock = threading.Lock()
+
+    def allow(self, token: str, now_ts: float | None = None) -> bool:
+        ts = time.monotonic() if now_ts is None else now_ts
+        cutoff = ts - self.window
+        with self._lock:
+            q = self._hits[token]
+            while q and q[0] < cutoff:
+                q.popleft()
+            if len(q) >= self.limit:
+                return False
+            q.append(ts)
+            return True
+
+    def reset(self) -> None:
+        with self._lock:
+            self._hits.clear()
+
+
+chat_rate_limiter = TokenRateLimiter()
+
+
+def _enforce_rate_limit(token: str) -> None:
+    if not chat_rate_limiter.allow(token):
+        raise HTTPException(status_code=429, detail="Too many requests")
 
 
 class MessageIn(BaseModel):
@@ -115,6 +155,7 @@ def try_sample_chat() -> RedirectResponse:
 
 @router.get("/c/{token}", response_class=HTMLResponse)
 def chat_page(request: Request, token: str) -> HTMLResponse:
+    _enforce_rate_limit(token)
     conv = get_conversation_by_token(token)
     if not conv:
         raise HTTPException(status_code=404, detail="Conversation not found")
@@ -131,6 +172,7 @@ def chat_page(request: Request, token: str) -> HTMLResponse:
 
 @router.post("/c/{token}/messages", response_model=MessagesResponse)
 def post_customer_message(token: str, body: MessageIn) -> MessagesResponse:
+    _enforce_rate_limit(token)
     conv = get_conversation_by_token(token)
     if not conv:
         raise HTTPException(status_code=404, detail="Conversation not found")
