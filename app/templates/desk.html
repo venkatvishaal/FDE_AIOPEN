@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Dellivery NDR desk{% endblock %}
+{% block body %}
+<div class="desk-shell">
+  <header class="topbar">
+    <div class="topbar-title">
+      <a href="/" style="color:var(--ink);">Dellivery NDR desk</a>
+      {% if has_sample %}<span class="badge">Sample</span>{% endif %}
+    </div>
+    <div class="kpi-bar" aria-label="Desk metrics">
+      {% if metrics %}
+      <div class="kpi-tile"><span class="kpi-val">{{ metrics.open }}</span><span class="kpi-label">Open</span></div>
+      <div class="kpi-tile"><span class="kpi-val" style="color:var(--rescued);">{{ metrics.rescued }}</span><span class="kpi-label">Rescued</span></div>
+      <div class="kpi-tile"><span class="kpi-val" style="color:var(--returned);">{{ metrics.desk_queue }}</span><span class="kpi-label">Desk</span></div>
+      <div class="kpi-tile"><span class="kpi-val">{{ metrics.opted_out }}</span><span class="kpi-label">Opted out</span></div>
+      <div class="kpi-tile"><span class="kpi-val">Rs {{ metrics.cost_per_rescue_inr_est }}</span><span class="kpi-label">Est./rescue</span></div>
+      <div class="kpi-tile"><span class="kpi-val">{{ metrics.llm_calls_today }}</span><span class="kpi-label">Model calls</span></div>
+      {% else %}
+      <span class="meta">Metrics unavailable</span>
+      {% endif %}
+    </div>
+  </header>
+
+  <div class="desk-grid">
+    <aside class="desk-list-pane" aria-label="Conversations">
+      <nav class="filter-tabs" aria-label="Conversation status filters">
+        <a class="filter-tab {% if status == 'open' %}active{% endif %}" href="/desk?status=open">Open</a>
+        <a class="filter-tab {% if status == 'desk' %}active{% endif %}" href="/desk?status=desk">Desk</a>
+        <a class="filter-tab {% if status == 'resolved' %}active{% endif %}" href="/desk?status=resolved">Done</a>
+      </nav>
+
+      {% if error %}
+      <div class="alert-error" style="margin:12px;">{{ error }}</div>
+      {% elif not conversations %}
+      <p class="muted" style="padding:16px;">No open NDRs. New ones arrive within a minute of the courier's update.</p>
+      {% else %}
+        {% for c in conversations %}
+        <button
+          type="button"
+          class="conv-row {% if selected and selected.id == c.id %}selected{% endif %}"
+          hx-get="/desk/partials/conversation/{{ c.id }}"
+          hx-target="#detail-pane"
+          hx-swap="innerHTML">
+          <div class="conv-row-head">
+            <strong>{{ c.brand }}</strong>
+            <span class="meta">{{ c.language | upper }} &middot; Attempt {{ c.attempt_no }}</span>
+          </div>
+          <div class="meta">{{ c.reason_code }} {% if c.is_sample %}&middot; Sample{% endif %}</div>
+          <div class="conv-snippet">{{ c.last_text or "No messages yet" }}</div>
+          <div class="strip-wrap">
+            <div class="strip-track" aria-hidden="true">
+              <div class="strip-fill strip-{{ c.cutoff.tone }}" style="width: {{ c.cutoff.width_pct }}%;"></div>
+            </div>
+            <span class="strip-text" style="color:var(--{{ c.cutoff.tone }});">{{ c.cutoff.label }} &middot; {{ c.cutoff.time_label }}</span>
+          </div>
+        </button>
+        {% endfor %}
+      {% endif %}
+    </aside>
+
+    <section id="detail-pane" class="desk-detail-pane" aria-label="Conversation detail">
+      {% if selected %}
+        {% with conv=selected %}{% include "desk_conversation.html" %}{% endwith %}
+      {% else %}
+        <p class="muted">Select a conversation to view details, takeover lock, and audit history.</p>
+      {% endif %}
+    </section>
+  </div>
+</div>
+{% endblock %}

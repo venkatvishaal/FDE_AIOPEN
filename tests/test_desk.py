@@ -1,0 +1,153 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+from typing import Any
+
+from fastapi.testclient import TestClient
+
+from app.clock import IST, freeze
+from app.desk import routes as desk_routes
+from app.desk.auth import auth_limiter
+
+
+def _setup_desk_env(monkeypatch: Any) -> dict[str, Any]:
+    monkeypatch.setenv("ENABLE_POLLER", "0")
+    monkeypatch.setenv("ENABLE_WRITER", "0")
+    monkeypatch.setenv("ENABLE_SCHEDULER", "0")
+    monkeypatch.setenv("DESK_USER", "desk")
+    monkeypatch.setenv("DESK_PASSWORD", "desk-pass-123456")
+
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+    auth_limiter.reset_all()
+
+    state: dict[str, Any] = {
+        "conv": {
+            "id": "conv-d1",
+            "ndr_id": "NDRD1",
+            "awb": "DLVD1001",
+            "awb_last4": "1001",
+            "brand": "Plum",
+            "item_name": "Kurta",
+            "cod_amount": 749,
+            "payment_mode": "COD",
+            "reason_code": "CUSTOMER_NOT_REACHABLE",
+            "attempt_no": 2,
+            "city": "Pune",
+            "pincode": "411001",
+            "language": "en",
+            "state": "awaiting_reply",
+            "owner": "bot",
+            "outcome": None,
+            "lock_by": None,
+            "lock_until": None,
+            "address_changes": 0,
+            "is_sample": True,
+            "messages": [],
+            "intents": [],
+        },
+        "enqueued": [],
+        "audits": [],
+    }
+
+    monkeypatch.setattr(
+        desk_routes,
+        "get_conversation_detail_db",
+        lambda cid: dict(state["conv"]) if cid == "conv-d1" else None,
+    )
+
+    def fake_set_lock(cid: str, owner: str, lock_by: str | None, lock_until: Any) -> None:
+        state["conv"]["owner"] = owner
+        state["conv"]["lock_by"] = lock_by
+        state["conv"]["lock_until"] = lock_until
+
+    monkeypatch.setattr(desk_routes, "_set_lock_db", fake_set_lock)
+    monkeypatch.setattr(
+        desk_routes,
+        "enqueue",
+        lambda cid, ndr, act: (
+            state["enqueued"].append((cid, act)),
+            {"intent_id": "intent-desk-1", "status": "approved"},
+        )[1],
+    )
+    monkeypatch.setattr(
+        desk_routes.audit,
+        "append",
+        lambda evt, ref, data=None, actor="system": state["audits"].append((evt, actor)),
+    )
+    return state
+
+
+def test_desk_auth_lock_sunday_and_promise_guards(monkeypatch: Any) -> None:
+    now = datetime(2026, 12, 26, 11, 0, tzinfo=IST)  # Saturday
+    state = _setup_desk_env(monkeypatch)
+    from app.main import app
+
+    with freeze(now), TestClient(app) as client:
+        # Unauthenticated -> 401
+        assert client.get("/desk/api/conversations").status_code == 401
+
+        # Take over succeeds
+        r_lock = client.post(
+            "/desk/api/conversations/conv-d1/takeover", auth=("desk", "desk-pass-123456")
+        )
+        assert r_lock.status_code == 200
+        assert state["conv"]["owner"] == "desk"
+
+        # Another user holding the lock -> 409
+        state["conv"]["lock_by"] = "other-agent"
+        state["conv"]["lock_until"] = now + timedelta(minutes=10)
+        r_conflict = client.post(
+            "/desk/api/conversations/conv-d1/takeover", auth=("desk", "desk-pass-123456")
+        )
+        assert r_conflict.status_code == 409
+
+        # Restore lock to `desk`
+        state["conv"]["lock_by"] = "desk"
+        state["conv"]["lock_until"] = now + timedelta(minutes=15)
+
+        # Desk CANNOT send a promise phrase -> 400
+        r_prom = client.post(
+            "/desk/api/conversations/conv-d1/messages",
+            json={"text": "We will give you 10% off discount!"},
+            auth=("desk", "desk-pass-123456"),
+        )
+        assert r_prom.status_code == 400
+
+        # Desk CANNOT book a Sunday (Saturday + 1 day = Sunday 2026-12-27) -> 400
+        r_sun = client.post(
+            "/desk/api/conversations/conv-d1/actions",
+            json={"action": {"type": "reattempt", "date": "2026-12-27", "slot": "morning"}},
+            auth=("desk", "desk-pass-123456"),
+        )
+        assert r_sun.status_code == 400
+        assert "Sunday" in r_sun.json()["detail"]
+        assert state["enqueued"] == []
+
+        # Valid desk action (Monday 2026-12-28) -> enqueued via outbox
+        r_ok = client.post(
+            "/desk/api/conversations/conv-d1/actions",
+            json={"action": {"type": "reattempt", "date": "2026-12-28", "slot": "morning"}},
+            auth=("desk", "desk-pass-123456"),
+        )
+        assert r_ok.status_code == 200
+        assert len(state["enqueued"]) == 1
+        assert state["enqueued"][0][1]["date"] == "2026-12-28"
+
+
+def test_cutoff_strip_states() -> None:
+    now = datetime(2026, 12, 22, 8, 15, tzinfo=IST)  # 45 min before 09:00 IST
+    risk = desk_routes.compute_cutoff_strip("awaiting_reply", 1, None, now=now)
+    assert risk["tone"] == "risk"
+    assert risk["label"] == "At risk"
+    assert risk["time_label"] == "0 h 45 m"
+
+    rescued = desk_routes.compute_cutoff_strip("resolved", 1, "reattempt_scheduled", now=now)
+    assert rescued["tone"] == "rescued"
+    assert rescued["width_pct"] == 100.0
+    assert rescued["label"] == "Rescued"
+
+    stopped = desk_routes.compute_cutoff_strip("opted_out", 1, "opted_out", now=now)
+    assert stopped["tone"] == "muted"
+    assert stopped["label"] == "Opted out"

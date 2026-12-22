@@ -1,32 +1,41 @@
 {% extends "base.html" %}
-{% block title %}Dellivery NDR rescue desk{% endblock %}
+{% block title %}Dellivery NDR desk{% endblock %}
 {% block content %}
-<div class="card">
-  <h1 style="margin-top:0;">Dellivery NDR rescue desk</h1>
-  <p class="muted">Reschedule missed cash-on-delivery orders in English, Hindi, Hinglish, or Tamil.</p>
-  <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:16px;">
-    <a class="btn" href="/try-chat">Try a customer chat</a>
-    <!-- phase 06 builds /desk -->
-    <a class="btn btn-secondary" href="/health">Open the desk</a>
+<div class="panel-box">
+  <h1>Dellivery NDR rescue desk</h1>
+  <p class="muted" style="margin:0 0 16px;">
+    Customer chat recovery for failed cash-on-delivery orders in English, Hindi, Hinglish, and Tamil.
+    Every courier write is rule-checked, HMAC-signed, and idempotent.
+  </p>
+  <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:center;">
+    <!-- phase 06 desk live at /desk -->
+    <a class="btn" href="/desk">Open the desk (sample data)</a>
+    <a class="btn btn-outline" href="/try-chat">Try a customer chat</a>
   </div>
+  <p class="meta" style="margin:12px 0 0;">
+    Desk login uses HTTP Basic auth for the sample tenant (username: <strong>desk</strong>; password configured via <code>DESK_PASSWORD</code>).
+  </p>
 </div>
 
 {% if samples %}
-<div class="card">
-  <h2 style="margin-top:0; font-size:18px;">Sample NDR chats <span class="badge">Sample</span></h2>
-  <p class="muted" style="margin-top:0;">Seeded from the sandbox for previewing the chat flow.</p>
-  <ul style="list-style:none; padding:0; margin:0; display:grid; gap:10px;">
+<div class="panel-box">
+  <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px;">
+    <h2 style="margin:0;">Sample NDR chats</h2>
+    <span class="badge">Sample</span>
+  </div>
+  <div style="border-top:1px solid var(--rule);">
     {% for s in samples %}
-    <li style="border:1px solid var(--border); border-radius:8px; padding:10px 12px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; padding:12px 0; border-bottom:1px solid var(--rule); flex-wrap:wrap;">
       <div>
-        <strong>{{ s.brand }}</strong> &middot; {{ s.item_name or "Parcel" }} &middot; INR {{ s.cod_amount }}
+        <strong>{{ s.brand }}</strong> &middot; {{ s.item_name or "Parcel" }} &middot;
+        <span class="tabular">INR {{ s.cod_amount }}</span>
         <span class="badge">Sample</span>
-        <div class="muted" style="font-size:13px;">{{ s.language }} &middot; {{ s.reason_code }} &middot; Attempt {{ s.attempt_no }}</div>
+        <div class="meta">{{ s.language }} &middot; {{ s.reason_code }} &middot; Attempt {{ s.attempt_no }}</div>
       </div>
-      <a class="btn btn-secondary" href="/c/{{ s.token }}" style="padding:7px 12px; font-size:14px;">Open chat</a>
-    </li>
+      <a class="btn btn-outline" href="/c/{{ s.token }}">Open chat</a>
+    </div>
     {% endfor %}
-  </ul>
+  </div>
 </div>
 {% endif %}
 {% endblock %}

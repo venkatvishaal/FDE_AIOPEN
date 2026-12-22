@@ -1,0 +1,151 @@
+<div id="conv-detail" data-conv-id="{{ conv.id }}">
+  <a href="/desk" class="back-link-mobile">Back to list</a>
+
+  <div class="detail-header">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+      <h2 style="margin:0;">{{ conv.brand }} {% if conv.is_sample %}<span class="badge">Sample</span>{% endif %}</h2>
+      <div style="display:flex; gap:8px; align-items:center;">
+        <span class="badge lock-badge {% if conv.owner == 'desk' %}badge-desk{% endif %}" id="lock-badge">
+          {% if conv.owner == 'desk' %}Locked: {{ conv.lock_by or 'desk' }}{% else %}Bot active{% endif %}
+        </span>
+        <span class="badge badge-{{ conv.cutoff.tone }}">{{ conv.cutoff.label }}</span>
+      </div>
+    </div>
+
+    <div class="detail-meta">
+      <span>{{ conv.item_name or "Parcel" }}</span>
+      <span class="tabular">COD Rs {{ conv.cod_amount }}</span>
+      <span class="tabular">AWB ...{{ conv.awb_last4 }}</span>
+      <span>Attempt {{ conv.attempt_no }}</span>
+      <span>{{ conv.city }} ({{ conv.pincode }})</span>
+      <span>{{ conv.language | upper }}</span>
+    </div>
+
+    <div class="strip-wrap">
+      <div class="strip-track" aria-hidden="true">
+        <div class="strip-fill strip-{{ conv.cutoff.tone }}" style="width: {{ conv.cutoff.width_pct }}%;"></div>
+      </div>
+      <span class="strip-text" style="color:var(--{{ conv.cutoff.tone }});">{{ conv.cutoff.label }} &middot; {{ conv.cutoff.time_label }}</span>
+    </div>
+  </div>
+
+  <div id="desk-feedback"></div>
+
+  <div class="thread" aria-label="Conversation messages">
+    {% for m in conv.messages %}
+    <div class="bubble {% if m.author == 'customer' %}bubble-customer{% elif m.author == 'desk' %}bubble-desk{% else %}bubble-bot{% endif %} {% if conv.language in ['hi', 'ta'] %}bubble-indic{% endif %}">
+      <div class="bubble-author">{{ m.author | capitalize }}</div>
+      {{ m.text }}
+    </div>
+    {% else %}
+    <p class="muted">No messages exchanged yet.</p>
+    {% endfor %}
+  </div>
+
+  <div class="action-bar">
+    {% if conv.owner == 'desk' and conv.lock_by == user %}
+    <button type="button" class="btn btn-outline" onclick="deskRelease('{{ conv.id }}')">Release to bot</button>
+    {% else %}
+    <button type="button" class="btn btn-outline" onclick="deskTakeover('{{ conv.id }}')">Take over</button>
+    {% endif %}
+    <span class="meta">Desk actions go through the same policy gate and HMAC signer.</span>
+  </div>
+
+  <form onsubmit="return deskSendMsg(event, '{{ conv.id }}')" class="composer-form" style="margin-top:12px;">
+    <input id="desk-msg-input" class="desk-input" type="text" placeholder="Reply as desk (promise words blocked by policy)">
+    <button type="submit" class="btn">Send reply</button>
+  </form>
+
+  <div class="panel-tinted" style="margin-top:16px;">
+    <h3>Write actions (requires takeover lock)</h3>
+    <div style="display:flex; flex-wrap:wrap; gap:8px;">
+      <button type="button" class="btn btn-outline" onclick="deskAction('{{ conv.id }}', {type:'prepaid'})">Switch to prepaid</button>
+      <button type="button" class="btn btn-outline" onclick="deskAction('{{ conv.id }}', {type:'rto', reason:'not_wanted'})">Mark RTO</button>
+      <button type="button" class="btn btn-outline" onclick="deskAction('{{ conv.id }}', {type:'opt_out'})">Opt out</button>
+    </div>
+  </div>
+
+  <div style="margin-top:16px;">
+    <h3>Intent history</h3>
+    {% if conv.intents %}
+    <table class="audit-table">
+      <thead>
+        <tr><th>Intent key</th><th>Action</th><th>Status</th><th>Attempts</th></tr>
+      </thead>
+      <tbody>
+        {% for i in conv.intents %}
+        <tr>
+          <td>{{ i.intent_id[:8] }}</td>
+          <td>{{ i.action.type }}</td>
+          <td>{{ i.status }}</td>
+          <td>{{ i.attempts }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="meta">No write intents recorded (no write).</p>
+    {% endif %}
+  </div>
+</div>
+
+<script>
+  function showDeskMsg(html, isErr) {
+    const el = document.getElementById("desk-feedback");
+    if (!el) return;
+    el.innerHTML = `<div class="${isErr ? 'alert-error' : 'alert-ok'}">${html}</div>`;
+  }
+  async function deskTakeover(id) {
+    const r = await fetch(`/desk/api/conversations/${id}/takeover`, { method: "POST" });
+    if (r.ok) {
+      showDeskMsg("You are handling this chat. The bot will not reply until you release it.", false);
+      htmx.ajax("GET", `/desk/partials/conversation/${id}`, "#detail-pane");
+    } else {
+      const d = await r.json().catch(() => ({}));
+      showDeskMsg(d.detail || "Someone else is handling this chat.", true);
+    }
+  }
+  async function deskRelease(id) {
+    const r = await fetch(`/desk/api/conversations/${id}/release`, { method: "POST" });
+    if (r.ok) {
+      htmx.ajax("GET", `/desk/partials/conversation/${id}`, "#detail-pane");
+    } else {
+      const d = await r.json().catch(() => ({}));
+      showDeskMsg(d.detail || "Could not release lock.", true);
+    }
+  }
+  async function deskSendMsg(e, id) {
+    e.preventDefault();
+    const inp = document.getElementById("desk-msg-input");
+    const text = inp.value.trim();
+    if (!text) return false;
+    const r = await fetch(`/desk/api/conversations/${id}/messages`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+    });
+    if (r.ok) {
+      inp.value = "";
+      htmx.ajax("GET", `/desk/partials/conversation/${id}`, "#detail-pane");
+    } else {
+      const d = await r.json().catch(() => ({}));
+      showDeskMsg(d.detail || "Message blocked.", true);
+    }
+    return false;
+  }
+  async function deskAction(id, action) {
+    const r = await fetch(`/desk/api/conversations/${id}/actions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action }),
+    });
+    if (r.ok) {
+      const d = await r.json();
+      showDeskMsg(`Queued intent ${d.intent_id.slice(0, 8)} (${d.status}).`, false);
+      htmx.ajax("GET", `/desk/partials/conversation/${id}`, "#detail-pane");
+    } else {
+      const d = await r.json().catch(() => ({}));
+      showDeskMsg(d.detail || "Action blocked by policy gate.", true);
+    }
+  }
+</script>

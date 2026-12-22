@@ -1,0 +1,362 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import HTMLResponse
+from fastapi.templating import Jinja2Templates
+from pydantic import BaseModel, Field
+
+from app.clock import IST, now_ist
+from app.db.conn import get_conn
+from app.db.repo import add_message, list_messages
+from app.desk.auth import require_desk_auth
+from app.desk.locks import compute_lock_update, holds_lock
+from app.desk.metrics import Metrics, load_metrics
+from app.outbox.queue import enqueue
+from app.policy.gate import Allow, Ask, Handoff, Refuse, decide
+from app.policy.promises import PromiseViolation, assert_no_promise
+from app.security import audit
+
+templates = Jinja2Templates(directory="app/templates")
+router = APIRouter()
+
+DeskUser = Annotated[str, Depends(require_desk_auth)]
+
+
+class DeskMessageIn(BaseModel):
+    text: str = Field(min_length=1, max_length=1000)
+
+
+class DeskActionIn(BaseModel):
+    action: dict[str, Any]
+
+
+def compute_cutoff_strip(
+    state: str,
+    attempt_no: int,
+    outcome: str | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Compute cutoff bar width (next 09:00 IST, capped at 24 h), colour token, and label."""
+    ts = (now if now is not None else now_ist()).astimezone(IST)
+    target = ts.replace(hour=9, minute=0, second=0, microsecond=0)
+    if ts >= target:
+        target += timedelta(days=1)
+    mins_left = max(0, int((target - ts).total_seconds() // 60))
+    width_pct = round(min(mins_left, 1440) / 1440.0 * 100.0, 1)
+    hrs, rem = divmod(mins_left, 60)
+    time_label = f"{hrs} h {rem} m"
+
+    if state == "resolved" and outcome != "rto_initiated":
+        return {"width_pct": 100.0, "tone": "rescued", "label": "Rescued", "time_label": "Booked"}
+    if state == "desk" or outcome in {"rto_initiated", "write_failed"}:
+        lbl = "RTO" if outcome == "rto_initiated" else "Desk needed"
+        return {"width_pct": width_pct, "tone": "returned", "label": lbl, "time_label": time_label}
+    if state == "opted_out":
+        return {"width_pct": 0.0, "tone": "muted", "label": "Opted out", "time_label": "Stopped"}
+    if state == "awaiting_reply" or attempt_no >= 2 or mins_left < 60:
+        return {
+            "width_pct": width_pct,
+            "tone": "risk",
+            "label": "At risk",
+            "time_label": time_label,
+        }
+    return {"width_pct": width_pct, "tone": "desk", "label": "Open", "time_label": time_label}
+
+
+def _status_clause(status: str) -> str:
+    if status == "desk":
+        return "c.state = 'desk'"
+    if status == "resolved":
+        return "c.state IN ('resolved', 'opted_out', 'closed')"
+    return "c.state IN ('new', 'contacted', 'awaiting_reply', 'awaiting_confirm')"
+
+
+def list_conversations_db(status: str = "open", limit: int = 50) -> list[dict[str, Any]]:
+    where = _status_clause(status)
+    now = now_ist()
+    with get_conn() as conn:
+        rows = conn.execute(
+            f"""
+            SELECT c.id, c.ndr_id, c.language, c.state, c.owner, c.outcome,
+                   c.lock_by, c.lock_until,
+                   n.brand, n.reason_code, n.attempt_no, n.attempted_at, n.is_sample,
+                   (SELECT m.text FROM message m WHERE m.conversation_id = c.id
+                    ORDER BY m.created_at DESC LIMIT 1) AS last_text,
+                   (SELECT m.created_at FROM message m WHERE m.conversation_id = c.id
+                    ORDER BY m.created_at DESC LIMIT 1) AS last_message_at
+            FROM conversation c
+            JOIN ndr n ON n.ndr_id = c.ndr_id
+            WHERE {where}
+            ORDER BY n.attempt_no DESC, n.attempted_at DESC
+            LIMIT %s
+            """,
+            (min(max(limit, 1), 200),),
+        ).fetchall()
+
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        item = dict(r)
+        item["id"] = str(item["id"])
+        attempted = item.get("attempted_at")
+        mins_since = max(0, int((now - attempted).total_seconds() // 60)) if attempted else 0
+        last_dt = item.get("last_message_at") or attempted or now
+        item["minutes_since_attempt"] = mins_since
+        item["last_message_at"] = last_dt.astimezone(IST).isoformat()
+        item["cutoff"] = compute_cutoff_strip(
+            str(item["state"]), int(item["attempt_no"]), item.get("outcome"), now=now
+        )
+        out.append(item)
+    return out
+
+
+def get_conversation_detail_db(conv_id: str) -> dict[str, Any] | None:
+    with get_conn() as conn:
+        row = conn.execute(
+            """
+            SELECT c.id, c.ndr_id, c.token, c.language, c.state, c.owner, c.outcome,
+                   c.lock_by, c.lock_until, c.address_changes, c.created_at, c.resolved_at,
+                   n.awb, n.brand, n.item_name, n.cod_amount, n.payment_mode,
+                   n.reason_code, n.attempt_no, n.attempted_at, n.city, n.pincode, n.is_sample
+            FROM conversation c
+            JOIN ndr n ON n.ndr_id = c.ndr_id
+            WHERE c.id = %s
+            """,
+            (conv_id,),
+        ).fetchone()
+        if not row:
+            return None
+        intents = conn.execute(
+            """
+            SELECT intent_id, action, status, attempts, last_status, last_error,
+                   created_at, confirmed_at
+            FROM action_intent
+            WHERE conversation_id = %s
+            ORDER BY created_at DESC
+            """,
+            (conv_id,),
+        ).fetchall()
+
+    detail = dict(row)
+    detail["id"] = str(detail["id"])
+    detail["awb_last4"] = str(detail["awb"])[-4:]
+    detail["messages"] = list_messages(detail["id"])
+    detail["intents"] = [
+        {
+            "intent_id": str(i["intent_id"]),
+            "action": dict(i["action"]),
+            "status": i["status"],
+            "attempts": i["attempts"],
+            "last_status": i["last_status"],
+            "last_error": i["last_error"],
+            "created_at": i["created_at"].astimezone(IST).isoformat() if i["created_at"] else None,
+            "confirmed_at": i["confirmed_at"].astimezone(IST).isoformat()
+            if i["confirmed_at"]
+            else None,
+        }
+        for i in intents
+    ]
+    detail["cutoff"] = compute_cutoff_strip(
+        str(detail["state"]), int(detail["attempt_no"]), detail.get("outcome")
+    )
+    return detail
+
+
+def _set_lock_db(
+    conv_id: str, owner: str, lock_by: str | None, lock_until: datetime | None
+) -> None:
+    with get_conn() as conn:
+        with conn.transaction():
+            conn.execute(
+                """
+                UPDATE conversation
+                SET owner = %s, lock_by = %s, lock_until = %s
+                WHERE id = %s
+                """,
+                (owner, lock_by, lock_until, conv_id),
+            )
+
+
+def _format_refusal(decision: Ask | Refuse | Handoff) -> str:
+    if isinstance(decision, Ask):
+        if decision.question_key == "sunday_offer":
+            nxt = (decision.params or {}).get("next_date", "Monday")
+            return f"Sunday deliveries are not available. Offer {nxt} instead."
+        if decision.question_key == "ask_pincode":
+            return "Pincode must be a valid 6-digit serviceable pincode."
+        if decision.question_key == "ask_day_window":
+            return "Re-attempt date must be between today and 3 days ahead (IST)."
+        return f"More details needed: {decision.question_key}"
+    if isinstance(decision, Refuse):
+        return f"Blocked by policy gate: {decision.reason_key}"
+    return f"Requires desk review: {decision.reason}"
+
+
+@router.get("/desk", response_class=HTMLResponse)
+def desk_page(
+    request: Request,
+    user: DeskUser,
+    status: str = Query(default="open"),
+) -> HTMLResponse:
+    try:
+        convs = list_conversations_db(status=status, limit=50)
+        metrics = load_metrics()
+        error = None
+    except Exception:
+        convs = []
+        metrics = None
+        error = "Could not load conversations. Retrying in 10 s."
+
+    selected = get_conversation_detail_db(convs[0]["id"]) if convs else None
+    has_sample = any(c.get("is_sample") for c in convs)
+    return templates.TemplateResponse(
+        request=request,
+        name="desk.html",
+        context={
+            "user": user,
+            "status": status,
+            "conversations": convs,
+            "selected": selected,
+            "metrics": metrics,
+            "has_sample": has_sample,
+            "error": error,
+        },
+    )
+
+
+@router.get("/desk/partials/conversation/{conv_id}", response_class=HTMLResponse)
+def desk_conversation_partial(
+    request: Request,
+    conv_id: str,
+    user: DeskUser,
+) -> HTMLResponse:
+    conv = get_conversation_detail_db(conv_id)
+    if not conv:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return templates.TemplateResponse(
+        request=request,
+        name="desk_conversation.html",
+        context={"conv": conv, "user": user, "error": None, "notice": None},
+    )
+
+
+@router.get("/desk/api/conversations")
+def api_list_conversations(
+    _user: DeskUser,
+    status: str = Query(default="open"),
+    limit: int = Query(default=50, ge=1, le=200),
+) -> list[dict[str, Any]]:
+    rows = list_conversations_db(status=status, limit=limit)
+    return [
+        {
+            "id": r["id"],
+            "ndr_id": r["ndr_id"],
+            "brand": r["brand"],
+            "reason_code": r["reason_code"],
+            "attempt_no": r["attempt_no"],
+            "language": r["language"],
+            "state": r["state"],
+            "owner": r["owner"],
+            "minutes_since_attempt": r["minutes_since_attempt"],
+            "last_message_at": r["last_message_at"],
+        }
+        for r in rows
+    ]
+
+
+@router.get("/desk/api/conversations/{conv_id}")
+def api_get_conversation(conv_id: str, _user: DeskUser) -> dict[str, Any]:
+    conv = get_conversation_detail_db(conv_id)
+    if not conv:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    conv.pop("token", None)
+    return conv
+
+
+@router.post("/desk/api/conversations/{conv_id}/takeover")
+def api_takeover(conv_id: str, user: DeskUser) -> dict[str, Any]:
+    conv = get_conversation_detail_db(conv_id)
+    if not conv:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    try:
+        upd = compute_lock_update(conv, user, now=now_ist())
+    except PermissionError as exc:
+        raise HTTPException(status_code=409, detail="Someone else is handling this chat.") from exc
+
+    _set_lock_db(conv_id, upd["owner"], upd["lock_by"], upd["lock_until"])
+    audit.append("desk_takeover", conv_id, {"user": user}, actor=user)
+    return {
+        "ok": True,
+        "owner": "desk",
+        "lock_by": user,
+        "lock_until": upd["lock_until"].astimezone(IST).isoformat(),
+    }
+
+
+@router.post("/desk/api/conversations/{conv_id}/release")
+def api_release(conv_id: str, user: DeskUser) -> dict[str, Any]:
+    conv = get_conversation_detail_db(conv_id)
+    if not conv:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    if conv.get("lock_by") and conv["lock_by"] != user:
+        raise HTTPException(status_code=409, detail="Someone else is handling this chat.")
+
+    _set_lock_db(conv_id, "bot", None, None)
+    audit.append("desk_release", conv_id, {"user": user}, actor=user)
+    return {"ok": True, "owner": "bot"}
+
+
+@router.post("/desk/api/conversations/{conv_id}/messages")
+def api_desk_message(conv_id: str, body: DeskMessageIn, user: DeskUser) -> dict[str, Any]:
+    conv = get_conversation_detail_db(conv_id)
+    if not conv:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    if not holds_lock(conv.get("lock_by"), conv.get("lock_until"), user):
+        raise HTTPException(status_code=409, detail="Take over this conversation first.")
+
+    try:
+        assert_no_promise(body.text)
+    except PromiseViolation as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Blocked: promise phrase not allowed ({exc.term}).",
+        ) from exc
+
+    msg = add_message(conv_id, "out", "desk", body.text.strip(), masked_text=body.text.strip())
+    audit.append("desk_message", conv_id, {"message_id": msg["id"]}, actor=user)
+    return {
+        "id": msg["id"],
+        "direction": msg["direction"],
+        "author": msg["author"],
+        "text": msg["text"],
+        "created_at": msg["created_at"].astimezone(IST).isoformat(),
+    }
+
+
+@router.post("/desk/api/conversations/{conv_id}/actions")
+def api_desk_action(conv_id: str, body: DeskActionIn, user: DeskUser) -> dict[str, Any]:
+    conv = get_conversation_detail_db(conv_id)
+    if not conv:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    if not holds_lock(conv.get("lock_by"), conv.get("lock_until"), user):
+        raise HTTPException(status_code=409, detail="Take over this conversation first.")
+
+    decision = decide(conv, body.action, now_ist())
+    if not isinstance(decision, Allow):
+        raise HTTPException(status_code=400, detail=_format_refusal(decision))
+
+    intent = enqueue(conv_id, conv, decision.action)
+    audit.append(
+        "desk_action_enqueued",
+        conv_id,
+        {"intent_id": intent["intent_id"], "action_type": decision.action.get("type")},
+        actor=user,
+    )
+    return {"ok": True, "intent_id": intent["intent_id"], "status": intent["status"]}
+
+
+@router.get("/desk/api/metrics", response_model=Metrics)
+def api_metrics(_user: DeskUser) -> Metrics:
+    return load_metrics()

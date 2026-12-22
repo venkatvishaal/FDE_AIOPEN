@@ -18,6 +18,7 @@ from app.agent.scheduler import scheduler_loop
 from app.chat.routes import router as chat_router
 from app.config import get_settings
 from app.db.conn import check_db
+from app.desk.routes import router as desk_router
 from app.logging import configure_logging
 from app.outbox.writer import writer_loop
 from app.security import audit
@@ -81,6 +82,7 @@ app = FastAPI(title="Dellivery NDR rescue desk", lifespan=lifespan)
 app.add_middleware(SecurityHeadersMiddleware)
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
 app.include_router(chat_router)
+app.include_router(desk_router)
 app.include_router(webhook_router)
 
 

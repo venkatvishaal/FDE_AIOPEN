@@ -1,0 +1,129 @@
+from __future__ import annotations
+
+from datetime import datetime
+from statistics import median
+from typing import Any
+
+from pydantic import BaseModel
+
+from app.clock import now_ist
+from app.db.conn import get_conn
+
+WHATSAPP_UTILITY_INR_PER_MSG = 0.145
+# Paid Flash-Lite reference list price estimate (~INR per 1M tokens at 85 INR/USD).
+PAID_IN_INR_PER_MTOK = 0.075 * 85.0
+PAID_OUT_INR_PER_MTOK = 0.30 * 85.0
+
+COST_NOTE = (
+    "Estimate at WhatsApp utility (INR 0.145/msg) and paid Flash-Lite list prices; "
+    "pilot runs at INR 0 on free tiers."
+)
+
+
+class Metrics(BaseModel):
+    open: int
+    rescued: int
+    rto: int
+    desk_queue: int
+    opted_out: int
+    reattempt_booked: int
+    median_minutes_to_resolve: float | None
+    llm_calls_today: int
+    cost_per_rescue_inr_est: float
+    cost_note: str
+
+
+def compute_metrics_from_rows(
+    conversations: list[dict[str, Any]],
+    *,
+    outbound_messages: int,
+    llm_calls_today: int,
+    llm_in_tokens: int = 0,
+    llm_out_tokens: int = 0,
+) -> Metrics:
+    """Pure KPI computation from conversation rows and usage totals."""
+    open_cnt = 0
+    rescued_cnt = 0
+    rto_cnt = 0
+    desk_cnt = 0
+    opted_out_cnt = 0
+    reattempt_cnt = 0
+    resolve_minutes: list[float] = []
+
+    for row in conversations:
+        state = str(row.get("state") or "")
+        outcome = str(row.get("outcome") or "")
+
+        if state in {"new", "contacted", "awaiting_reply", "awaiting_confirm"}:
+            open_cnt += 1
+        elif state == "desk":
+            desk_cnt += 1
+        elif state == "opted_out":
+            opted_out_cnt += 1
+        elif state == "resolved":
+            if outcome == "rto_initiated":
+                rto_cnt += 1
+            else:
+                rescued_cnt += 1
+                if outcome == "reattempt_scheduled":
+                    reattempt_cnt += 1
+
+        resolved_at: datetime | None = row.get("resolved_at")
+        attempted_at: datetime | None = row.get("attempted_at")
+        if resolved_at is not None and attempted_at is not None:
+            mins = max(0.0, (resolved_at - attempted_at).total_seconds() / 60.0)
+            resolve_minutes.append(mins)
+
+    med_mins = round(float(median(resolve_minutes)), 1) if resolve_minutes else None
+    msg_cost = outbound_messages * WHATSAPP_UTILITY_INR_PER_MSG
+    llm_cost = (llm_in_tokens / 1_000_000.0) * PAID_IN_INR_PER_MTOK + (
+        llm_out_tokens / 1_000_000.0
+    ) * PAID_OUT_INR_PER_MTOK
+    cost_per_rescue = round((msg_cost + llm_cost) / rescued_cnt, 2) if rescued_cnt > 0 else 0.0
+
+    return Metrics(
+        open=open_cnt,
+        rescued=rescued_cnt,
+        rto=rto_cnt,
+        desk_queue=desk_cnt,
+        opted_out=opted_out_cnt,
+        reattempt_booked=reattempt_cnt,
+        median_minutes_to_resolve=med_mins,
+        llm_calls_today=llm_calls_today,
+        cost_per_rescue_inr_est=cost_per_rescue,
+        cost_note=COST_NOTE,
+    )
+
+
+def load_metrics() -> Metrics:
+    """Query Postgres and compute live desk KPIs."""
+    start_of_day = now_ist().replace(hour=0, minute=0, second=0, microsecond=0)
+    with get_conn() as conn:
+        conv_rows = conn.execute(
+            """
+            SELECT c.state, c.outcome, c.resolved_at, n.attempted_at
+            FROM conversation c
+            JOIN ndr n ON n.ndr_id = c.ndr_id
+            """
+        ).fetchall()
+        msg_row = conn.execute(
+            "SELECT count(*) AS cnt FROM message WHERE direction = 'out'"
+        ).fetchone()
+        llm_row = conn.execute(
+            """
+            SELECT
+                count(*) FILTER (WHERE ts >= %s AND cached = false) AS calls_today,
+                coalesce(sum(in_tokens), 0) AS in_tok,
+                coalesce(sum(out_tokens), 0) AS out_tok
+            FROM llm_usage
+            """,
+            (start_of_day,),
+        ).fetchone()
+
+    return compute_metrics_from_rows(
+        [dict(r) for r in conv_rows],
+        outbound_messages=int(msg_row["cnt"]) if msg_row else 0,
+        llm_calls_today=int(llm_row["calls_today"]) if llm_row else 0,
+        llm_in_tokens=int(llm_row["in_tok"]) if llm_row else 0,
+        llm_out_tokens=int(llm_row["out_tok"]) if llm_row else 0,
+    )
