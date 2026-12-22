@@ -1,0 +1,158 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from datetime import datetime
+from typing import Any
+
+from app.agent.replies import render_safe
+from app.clock import now_ist
+from app.config import get_settings
+from app.db.conn import get_conn
+from app.db.repo import add_message
+
+logger = logging.getLogger(__name__)
+
+
+class PostgresSchedulerStore:
+    """Postgres-backed store for reminder and desk hand-off ticks."""
+
+    def list_awaiting_reply(self, limit: int = 200) -> list[dict[str, Any]]:
+        with get_conn() as conn:
+            rows = conn.execute(
+                """
+                SELECT c.id, c.ndr_id, c.language, c.state, c.reminded_at, c.created_at,
+                       n.brand, n.item_name, n.cod_amount, n.awb,
+                       p.phone_hash,
+                       EXISTS (
+                           SELECT 1 FROM opt_out o WHERE o.phone_hash = p.phone_hash
+                       ) AS is_opted_out,
+                       (
+                           SELECT MAX(m.created_at) FROM message m WHERE m.conversation_id = c.id
+                       ) AS last_message_at
+                FROM conversation c
+                JOIN ndr n ON n.ndr_id = c.ndr_id
+                LEFT JOIN pii_vault p ON p.ndr_id = c.ndr_id
+                WHERE c.state = 'awaiting_reply' AND c.owner = 'bot'
+                ORDER BY c.created_at ASC
+                LIMIT %s
+                """,
+                (limit,),
+            ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            item = dict(r)
+            item["id"] = str(item["id"])
+            item["awb_last4"] = str(item["awb"])[-4:]
+            out.append(item)
+        return out
+
+    def send_reminder(self, conv: dict[str, Any], text: str, ts: datetime) -> None:
+        with get_conn() as conn:
+            with conn.transaction():
+                # Guard inside DB so a second reminder can never be sent.
+                updated = conn.execute(
+                    """
+                    UPDATE conversation
+                    SET reminded_at = %s
+                    WHERE id = %s AND state = 'awaiting_reply' AND reminded_at IS NULL
+                    """,
+                    (ts, conv["id"]),
+                )
+                if updated.rowcount != 1:
+                    return
+        add_message(conv["id"], "out", "bot", text, masked_text=text)
+
+    def handoff_to_desk(self, conv: dict[str, Any], text: str, ts: datetime) -> None:
+        with get_conn() as conn:
+            with conn.transaction():
+                updated = conn.execute(
+                    """
+                    UPDATE conversation
+                    SET state = 'desk', owner = 'desk', outcome = 'no_reply'
+                    WHERE id = %s AND state = 'awaiting_reply'
+                    """,
+                    (conv["id"],),
+                )
+                if updated.rowcount != 1:
+                    return
+        add_message(conv["id"], "out", "bot", text, masked_text=text)
+
+
+def run_tick(
+    *,
+    store: Any | None = None,
+    now: datetime | None = None,
+    reminder_after_min: int | None = None,
+    handoff_after_min: int | None = None,
+) -> dict[str, int]:
+    """Send at most one reminder or move unanswered conversations to desk."""
+    settings = get_settings()
+    active_store = store if store is not None else PostgresSchedulerStore()
+    ts = now if now is not None else now_ist()
+    rem_min = reminder_after_min if reminder_after_min is not None else settings.REMINDER_AFTER_MIN
+    hand_min = handoff_after_min if handoff_after_min is not None else settings.HANDOFF_AFTER_MIN
+
+    stats = {"reminded": 0, "handed_off": 0, "skipped_opt_out": 0}
+    rows = active_store.list_awaiting_reply()
+
+    for conv in rows:
+        if conv.get("is_opted_out") or conv.get("state") == "opted_out":
+            stats["skipped_opt_out"] += 1
+            continue
+
+        anchor = conv.get("last_message_at") or conv.get("created_at")
+        if anchor is None:
+            continue
+        elapsed_min = (ts - anchor).total_seconds() / 60.0
+        fmt = {
+            "brand": conv.get("brand") or "",
+            "item": conv.get("item_name") or "parcel",
+            "cod_amount": conv.get("cod_amount") or 0,
+            "awb_last4": conv.get("awb_last4") or str(conv.get("awb") or "")[-4:],
+        }
+
+        if elapsed_min >= hand_min:
+            text = render_safe(str(conv.get("language") or "en"), "handoff_desk", **fmt)
+            active_store.handoff_to_desk(conv, text, ts)
+            stats["handed_off"] += 1
+            logger.info(
+                json.dumps(
+                    {
+                        "event": "scheduler_handoff",
+                        "conversation_id": conv["id"],
+                        "ndr_id": conv.get("ndr_id"),
+                    }
+                )
+            )
+            continue
+
+        if elapsed_min >= rem_min and conv.get("reminded_at") is None:
+            text = render_safe(str(conv.get("language") or "en"), "reminder", **fmt)
+            active_store.send_reminder(conv, text, ts)
+            stats["reminded"] += 1
+            logger.info(
+                json.dumps(
+                    {
+                        "event": "scheduler_reminder",
+                        "conversation_id": conv["id"],
+                        "ndr_id": conv.get("ndr_id"),
+                    }
+                )
+            )
+
+    return stats
+
+
+async def scheduler_loop(interval_seconds: float = 60.0) -> None:
+    """Background loop running reminder/hand-off ticks every 60 seconds."""
+    store = PostgresSchedulerStore()
+    while True:
+        try:
+            await asyncio.to_thread(run_tick, store=store)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning(json.dumps({"event": "scheduler_error", "error": type(exc).__name__}))
+        await asyncio.sleep(interval_seconds)

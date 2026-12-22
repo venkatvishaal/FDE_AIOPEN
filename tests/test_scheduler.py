@@ -1,0 +1,108 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+from typing import Any
+
+from app.agent.scheduler import run_tick
+from app.clock import IST
+
+
+class FakeSchedulerStore:
+    def __init__(self, rows: list[dict[str, Any]]) -> None:
+        self.rows = rows
+        self.sent_reminders: list[tuple[str, str]] = []
+        self.handed_off: list[tuple[str, str]] = []
+
+    def list_awaiting_reply(self, limit: int = 200) -> list[dict[str, Any]]:
+        return [r for r in self.rows if r["state"] == "awaiting_reply"][:limit]
+
+    def send_reminder(self, conv: dict[str, Any], text: str, ts: datetime) -> None:
+        if conv.get("reminded_at") is not None:
+            return
+        conv["reminded_at"] = ts
+        self.sent_reminders.append((conv["id"], text))
+
+    def handoff_to_desk(self, conv: dict[str, Any], text: str, ts: datetime) -> None:
+        conv["state"] = "desk"
+        conv["outcome"] = "no_reply"
+        self.handed_off.append((conv["id"], text))
+
+
+def test_scheduler_one_reminder_then_desk_skips_opt_out() -> None:
+    t0 = datetime(2026, 12, 21, 10, 0, tzinfo=IST)
+    rows = [
+        {
+            "id": "c-active",
+            "ndr_id": "NDR1",
+            "awb": "DLV10001",
+            "awb_last4": "0001",
+            "brand": "Wakefit",
+            "item_name": "Kurta",
+            "cod_amount": 399,
+            "language": "en",
+            "state": "awaiting_reply",
+            "reminded_at": None,
+            "is_opted_out": False,
+            "created_at": t0,
+            "last_message_at": t0,
+        },
+        {
+            "id": "c-stopped",
+            "ndr_id": "NDR2",
+            "awb": "DLV10002",
+            "awb_last4": "0002",
+            "brand": "Wakefit",
+            "item_name": "Shirt",
+            "cod_amount": 499,
+            "language": "en",
+            "state": "awaiting_reply",
+            "reminded_at": None,
+            "is_opted_out": True,
+            "created_at": t0,
+            "last_message_at": t0,
+        },
+    ]
+    store = FakeSchedulerStore(rows)
+
+    # At +30 min: nothing happens
+    s1 = run_tick(
+        store=store,
+        now=t0 + timedelta(minutes=30),
+        reminder_after_min=60,
+        handoff_after_min=120,
+    )
+    assert s1["reminded"] == 0
+    assert s1["handed_off"] == 0
+    assert s1["skipped_opt_out"] == 1
+
+    # At +65 min: exactly one reminder to c-active, none to c-stopped
+    s2 = run_tick(
+        store=store,
+        now=t0 + timedelta(minutes=65),
+        reminder_after_min=60,
+        handoff_after_min=120,
+    )
+    assert s2["reminded"] == 1
+    assert [x[0] for x in store.sent_reminders] == ["c-active"]
+
+    # At +80 min: NO second reminder!
+    s3 = run_tick(
+        store=store,
+        now=t0 + timedelta(minutes=80),
+        reminder_after_min=60,
+        handoff_after_min=120,
+    )
+    assert s3["reminded"] == 0
+    assert len(store.sent_reminders) == 1
+
+    # At +125 min: handed off to desk, still nothing sent to c-stopped
+    s4 = run_tick(
+        store=store,
+        now=t0 + timedelta(minutes=125),
+        reminder_after_min=60,
+        handoff_after_min=120,
+    )
+    assert s4["handed_off"] == 1
+    assert [x[0] for x in store.handed_off] == ["c-active"]
+    assert rows[0]["state"] == "desk"
+    assert rows[1]["reminded_at"] is None

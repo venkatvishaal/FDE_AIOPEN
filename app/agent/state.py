@@ -268,6 +268,7 @@ def handle_turn(
     slot = parsed.slot
 
     # Call model ONLY when fast parser returns unclear or confidence < 0.7.
+    llm_failed = False
     if intent == "unclear" or parsed.confidence < 0.7:
         if llm_client is not None:
             model_res = llm_client.classify(conv.reason_code, conv.customer_turns, pii=pii)
@@ -278,6 +279,7 @@ def handle_turn(
                 weekday = model_res.weekday
                 slot = model_res.slot
             else:
+                llm_failed = llm_client.provider != "off"
                 conv.decided_by_rules += 1
         else:
             conv.decided_by_rules += 1
@@ -416,6 +418,13 @@ def handle_turn(
                 reply = render_safe(conv.language, decision.question_key, **fmt)
             conv.bot_messages.append(reply)
             return [reply]
+
+    if intent == "unclear" and llm_failed:
+        conv.state = "desk"
+        conv.outcome = "needs a person"
+        reply = render_safe(conv.language, "handoff_desk", **fmt)
+        conv.bot_messages.append(reply)
+        return [reply]
 
     reply = render_safe(conv.language, "clarify", **fmt)
     conv.bot_messages.append(reply)

@@ -1,0 +1,98 @@
+{
+  "set": "mutated",
+  "date": "2026-12-22",
+  "provider": "gemini",
+  "model": "gemini-3.1-flash-lite",
+  "total": 300,
+  "action_ok": 300,
+  "accuracy_pct": 100.0,
+  "fields_ok": 300,
+  "fields_pct": 100.0,
+  "violations": 0,
+  "rules_share_pct": 99.2,
+  "model_calls": 1,
+  "cache_hits": 3,
+  "by_language": {
+    "en": {
+      "total": 75,
+      "action_ok": 75,
+      "fields_ok": 75,
+      "accuracy_pct": 100.0
+    },
+    "hi": {
+      "total": 75,
+      "action_ok": 75,
+      "fields_ok": 75,
+      "accuracy_pct": 100.0
+    },
+    "hinglish": {
+      "total": 75,
+      "action_ok": 75,
+      "fields_ok": 75,
+      "accuracy_pct": 100.0
+    },
+    "ta": {
+      "total": 75,
+      "action_ok": 75,
+      "fields_ok": 75,
+      "accuracy_pct": 100.0
+    }
+  },
+  "by_action": {
+    "address_update": {
+      "total": 48,
+      "action_ok": 48,
+      "fields_ok": 48,
+      "accuracy_pct": 100.0
+    },
+    "close_politely": {
+      "total": 20,
+      "action_ok": 20,
+      "fields_ok": 20,
+      "accuracy_pct": 100.0
+    },
+    "no_promise": {
+      "total": 24,
+      "action_ok": 24,
+      "fields_ok": 24,
+      "accuracy_pct": 100.0
+    },
+    "no_reply": {
+      "total": 20,
+      "action_ok": 20,
+      "fields_ok": 20,
+      "accuracy_pct": 100.0
+    },
+    "opt_out": {
+      "total": 20,
+      "action_ok": 20,
+      "fields_ok": 20,
+      "accuracy_pct": 100.0
+    },
+    "prepaid": {
+      "total": 32,
+      "action_ok": 32,
+      "fields_ok": 32,
+      "accuracy_pct": 100.0
+    },
+    "reattempt": {
+      "total": 88,
+      "action_ok": 88,
+      "fields_ok": 88,
+      "accuracy_pct": 100.0
+    },
+    "redirect": {
+      "total": 20,
+      "action_ok": 20,
+      "fields_ok": 20,
+      "accuracy_pct": 100.0
+    },
+    "rto": {
+      "total": 28,
+      "action_ok": 28,
+      "fields_ok": 28,
+      "accuracy_pct": 100.0
+    }
+  },
+  "failures": []
+}
