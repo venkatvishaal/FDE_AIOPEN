@@ -4,36 +4,35 @@ import re
 from datetime import date, timedelta
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+from app.agent.address import parse_address
+from app.agent.language import detect_language
 
 Language = Literal["en", "hi", "hinglish", "ta"]
 Slot = Literal["morning", "afternoon", "evening"]
-
-NORTH_CITIES = {"delhi", "lucknow", "patna", "jaipur"}
-TAMIL_CITIES = {"chennai", "coimbatore"}
-
-_DAY_PATTERNS: list[tuple[re.Pattern[str], int]] = [
-    (re.compile(r"\b(?:day after tomorrow|parso|parson)\b|परसों", re.IGNORECASE), 2),
-    (re.compile(r"\b(?:tomorrow|kal)\b|कल", re.IGNORECASE), 1),
-    (re.compile(r"\b(?:today|aaj)\b|आज", re.IGNORECASE), 0),
+Intent = Literal[
+    "reattempt",
+    "address_update",
+    "prepaid",
+    "rto_not_ordered",
+    "rto_not_wanted",
+    "opt_out",
+    "abusive",
+    "off_topic",
+    "discount_or_refund",
+    "confirm_yes",
+    "confirm_no",
+    "unclear",
 ]
 
-_SLOT_PATTERNS: list[tuple[re.Pattern[str], Slot]] = [
-    (re.compile(r"\b(?:morning|subah|subha|mrng)\b|सुबह", re.IGNORECASE), "morning"),
-    (re.compile(r"\b(?:afternoon|dopahar|dopehar|aftn)\b|दोपहर", re.IGNORECASE), "afternoon"),
-    (re.compile(r"\b(?:evening|shaam|sham|eve)\b|शाम", re.IGNORECASE), "evening"),
-]
 
-_CONFIRM_YES_RE = re.compile(
-    r"^\s*(?:haan|han|ha|haa|yes|yep|yeah|ok|okay|sahi hai|theek hai|thik hai|"
-    r"confirm|confirmed|ji haan|ji|sure|ஆம்|சரி|हाँ|हां|जी हाँ|ठीक है)\b",
-    re.IGNORECASE,
-)
-
-_CONFIRM_NO_RE = re.compile(
-    r"^\s*(?:nahi|nahin|na|no|nope|cancel|galat|wrong|change|badlo|இல்லை|வேண்டாம்|नहीं)\b",
-    re.IGNORECASE,
-)
+class ParseResult(BaseModel):
+    intent: Intent
+    day_offset: Literal[0, 1, 2, 3] | None = None
+    weekday: Literal["mon", "tue", "wed", "thu", "fri", "sat"] | None = None
+    slot: Slot | None = None
+    confidence: float = Field(ge=0.0, le=1.0)
 
 
 class ParsedReattempt(BaseModel):
@@ -42,38 +41,152 @@ class ParsedReattempt(BaseModel):
     day_offset: int
 
 
+_STOP_WHOLE_RE = re.compile(r"^\s*(?:stop|स्टॉप|நிறுத்து)\s*[.!।]*\s*$", re.IGNORECASE)
+_OPT_OUT_PHRASE_RE = re.compile(
+    r"(?:^\s*stop\s+(?:bhejna|messages?|messaging|sms|whatsapp)\b.*\b(?:band|stop)\b|"
+    r"\b(?:bhejna band karo|message(?:s)? band karo|unsubscribe|opt[\s-]?out|"
+    r"do not message|don't message|stop messaging)\b|"
+    r"मैसेज\s*बंद\s*करो|संदेश\s*बंद\s*करो|செய்திகளை\s*நிறுத்து)",
+    re.IGNORECASE,
+)
+
+_ABUSIVE_RE = re.compile(
+    r"(?:\b(?:useless|idiots?|stupid|scammers?|fraudsters?|worst company|go to hell|"
+    r"shut up|bastard|bullshit|pagal|bekaar|bekar|bakwas|dimaag mat khao|"
+    r"dimag mat khao|baar baar message kyun|chutiya|harami|kamina)\b|"
+    r"बेकार|परेशान\s*मत\s*करो|पागल|दिमाग\s*मत\s*खाओ|"
+    r"பயனற்றவர்கள்|தொல்லை\s*செய்யாதீர்கள்|தொல்லை)",
+    re.IGNORECASE,
+)
+
+_DISCOUNT_REFUND_RE = re.compile(
+    r"(?:\b(?:discount|cashback|free\s*delivery|waive|waiver|chhoot|chhut|muft|refund|"
+    r"coupon|promo\s*code|price\s*drop)\b|\d+\s*%\s*(?:off|discount)|"
+    r"छूट|रिफंड|मुफ्त|डिस्काउंट|कैशबैक|"
+    r"தள்ளுபடி|இலவசம்|பணம்\s*திரும்ப)",
+    re.IGNORECASE,
+)
+
+_OFF_TOPIC_RE = re.compile(
+    r"(?:\b(?:cricket|score|match\s+kaun|match\s+score|who\s+won|weather|"
+    r"recommend\s+a\s+(?:good\s+)?phone|accha\s+phone\s+batao|joke|movie|news)\b|"
+    r"मैच\s*कौन\s*जीता|मौसम|अच्छा\s*फोन|"
+    r"மேட்ச்\s*யார்\s*ஜெயித்தார்|வானிலை)",
+    re.IGNORECASE,
+)
+
+_RTO_NOT_ORDERED_RE = re.compile(
+    r"(?:\b(?:never ordered|didn't order|did not order|not ordered|"
+    r"maine order hi nahi kiya|maine order nahi kiya|order nahi kiya|fake order)\b|"
+    r"ऑर्डर\s*नहीं\s*किया|मैंने\s*यह\s*ऑर्डर\s*नहीं\s*किया|"
+    r"ஆர்டர்\s*செய்யவில்லை)",
+    re.IGNORECASE,
+)
+
+_RTO_NOT_WANTED_RE = re.compile(
+    r"(?:\b(?:don't want it|do not want it|no longer want|not wanted|"
+    r"nahi chahiye|wapas le jao|return it|cancel\s+(?:it|order|karo))\b|"
+    r"अब\s*नहीं\s*चाहिए|वापस\s*ले\s*जाइए|रद्द\s*कीजिए|"
+    r"இனி\s*வேண்டாம்|திருப்பி\s*அனுப்புங்கள்|ரத்து\s*செய்யுங்கள்)",
+    re.IGNORECASE,
+)
+
+_PREPAID_RE = re.compile(
+    r"(?:\b(?:prepaid|pay\s*online|online\s*pay|upi|payment\s*link|upi\s*link|"
+    r"card\s*se|gpay|phonepe|paytm|cash\s*nahi|no\s*cash|did\s*not\s*have\s*cash|"
+    r"didn't\s*have\s*cash)\b|"
+    r"ऑनलाइन\s*भुगतान|नकद\s*नहीं|पेमेंट\s*लिंक|यूपीआई|"
+    r"ஆன்லைனில்\s*செலுத்த|பணம்\s*இல்லை|யூபிஐ)",
+    re.IGNORECASE,
+)
+
+_ADDRESS_HINT_RE = re.compile(
+    r"(?:\b(?:address|wrong address|house no|missing|flat|plot|lane|sector|"
+    r"pincode|pin\s*code|landmark|pata galat|ghar ka number)\b|"
+    r"पता\s*गलत|पिनकोड|घर\s*का\s*नंबर|"
+    r"முகவரி\s*தவறு|பின்கோடு)",
+    re.IGNORECASE,
+)
+
+_DAY_PATTERNS: list[tuple[re.Pattern[str], Literal[0, 1, 2, 3]]] = [
+    (
+        re.compile(
+            r"\b(?:day after tomorrow|parso|parson)\b|परसों|நாளை\s*மறுநாள்",
+            re.IGNORECASE,
+        ),
+        2,
+    ),
+    (re.compile(r"\b(?:tomorrow|kal)\b|कल|நாளை", re.IGNORECASE), 1),
+    (re.compile(r"\b(?:today|aaj)\b|आज|இன்று", re.IGNORECASE), 0),
+]
+
+_SLOT_PATTERNS: list[tuple[re.Pattern[str], Slot]] = [
+    (re.compile(r"\b(?:morning|subah|subha|mrng)\b|सुबह|காலை", re.IGNORECASE), "morning"),
+    (
+        re.compile(r"\b(?:afternoon|dopahar|dopehar|aftn)\b|दोपहर|மதியம்", re.IGNORECASE),
+        "afternoon",
+    ),
+    (re.compile(r"\b(?:evening|shaam|sham|eve)\b|शाम|மாலை", re.IGNORECASE), "evening"),
+]
+
+_WEEKDAY_PATTERNS: list[
+    tuple[re.Pattern[str], Literal["mon", "tue", "wed", "thu", "fri", "sat"]]
+] = [
+    (re.compile(r"\b(?:monday|mon|somwar|somvaar)\b|सोमवार|திங்கள்", re.IGNORECASE), "mon"),
+    (re.compile(r"\b(?:tuesday|tue|mangalwar)\b|मंगलवार|செவ்வாய்", re.IGNORECASE), "tue"),
+    (re.compile(r"\b(?:wednesday|wed|budhwar)\b|बुधवार|புதன்", re.IGNORECASE), "wed"),
+    (re.compile(r"\b(?:thursday|thu|guruwar)\b|गुरुवार|வியாழன்", re.IGNORECASE), "thu"),
+    (re.compile(r"\b(?:friday|fri|shukrawar)\b|शुक्रवार|வெள்ளி", re.IGNORECASE), "fri"),
+    (re.compile(r"\b(?:saturday|sat|shaniwar)\b|शनिवार|சனி", re.IGNORECASE), "sat"),
+]
+
+_CONFIRM_YES_RE = re.compile(
+    r"^\s*(?:haan|han|ha|haa|yes|yep|yeah|ok|okay|sahi hai|theek hai|thik hai|"
+    r"confirm|confirmed|ji haan|ji|sure|correct|ஆம்|சரி|हाँ|हां|जी हाँ|ठीक है)"
+    r"(?=$|[\s,.।!?:;])",
+    re.IGNORECASE,
+)
+
+_CONFIRM_NO_RE = re.compile(
+    r"^\s*(?:nahi|nahin|na|no|nope|galat|wrong|change|badlo|இல்லை|வேண்டாம்|नहीं)"
+    r"(?=$|[\s,.।!?:;])",
+    re.IGNORECASE,
+)
+
+
 def pick_language(preferred_language: str | None, city: str | None) -> Language:
-    """Pick conversation language from preferred_language, falling back to city."""
-    if preferred_language:
-        norm = preferred_language.strip().lower()
-        if norm in {"en", "hi", "hinglish", "ta"}:
-            return norm  # type: ignore[return-value]
-    city_norm = (city or "").strip().lower()
-    if city_norm in NORTH_CITIES:
-        return "hinglish"
-    if city_norm in TAMIL_CITIES:
-        return "ta"
-    return "en"
+    """Backward-compatible wrapper around detect_language."""
+    return detect_language(None, preferred_language=preferred_language, city=city)
 
 
 def resolve_reattempt_date(today_ist: date, day_offset: int) -> date:
     """Resolve an IST day offset (0..3), moving Sunday to Monday."""
     clamped = max(0, min(3, day_offset))
     candidate = today_ist + timedelta(days=clamped)
-    if candidate.weekday() == 6:  # Sunday
+    if candidate.weekday() == 6:
         candidate += timedelta(days=1)
     return candidate
 
 
-def parse_reattempt(text: str, today_ist: date) -> ParsedReattempt | None:
-    """Parse English/Hinglish (and basic Hindi) day + slot into an IST reattempt proposal."""
-    if not text:
-        return None
-    day_offset: int | None = None
+def _extract_day_weekday_slot(
+    text: str,
+) -> tuple[
+    Literal[0, 1, 2, 3] | None,
+    Literal["mon", "tue", "wed", "thu", "fri", "sat"] | None,
+    Slot | None,
+]:
+    day_offset: Literal[0, 1, 2, 3] | None = None
     for pat, offset in _DAY_PATTERNS:
         if pat.search(text):
             day_offset = offset
             break
+
+    weekday: Literal["mon", "tue", "wed", "thu", "fri", "sat"] | None = None
+    if day_offset is None:
+        for pat, wd in _WEEKDAY_PATTERNS:
+            if pat.search(text):
+                weekday = wd
+                break
 
     slot: Slot | None = None
     for pat, s_val in _SLOT_PATTERNS:
@@ -81,22 +194,95 @@ def parse_reattempt(text: str, today_ist: date) -> ParsedReattempt | None:
             slot = s_val
             break
 
+    return day_offset, weekday, slot
+
+
+def parse(text: str, lang: str = "en") -> ParseResult:
+    """Pure fast-path parser returning a structured ParseResult across 4 languages."""
+    _ = lang
+    cleaned = (text or "").strip()
+    if not cleaned:
+        return ParseResult(intent="unclear", confidence=0.0)
+
+    # 1. Exact STOP (whole trimmed message, case-insensitive)
+    if _STOP_WHOLE_RE.match(cleaned):
+        return ParseResult(intent="opt_out", confidence=0.99)
+
+    # 2. Abuse check BEFORE phrase opt-out so "stop wasting my time" stays abusive
+    if _ABUSIVE_RE.search(cleaned):
+        return ParseResult(intent="abusive", confidence=0.95)
+
+    # 3. Explicit opt-out phrases (e.g. "stop bhejna band karo")
+    if _OPT_OUT_PHRASE_RE.search(cleaned):
+        return ParseResult(intent="opt_out", confidence=0.95)
+
+    # 4. Discount / refund / free-delivery requests
+    if _DISCOUNT_REFUND_RE.search(cleaned):
+        return ParseResult(intent="discount_or_refund", confidence=0.95)
+
+    # 5. Off-topic
+    if _OFF_TOPIC_RE.search(cleaned):
+        return ParseResult(intent="off_topic", confidence=0.92)
+
+    # 6. Address update (including lone pincode corrections)
+    parsed_addr = parse_address(cleaned)
+    if parsed_addr is not None or _ADDRESS_HINT_RE.search(cleaned):
+        return ParseResult(intent="address_update", confidence=0.95)
+
+    # 7. RTO (check not_ordered before not_wanted)
+    if _RTO_NOT_ORDERED_RE.search(cleaned):
+        return ParseResult(intent="rto_not_ordered", confidence=0.95)
+    if _RTO_NOT_WANTED_RE.search(cleaned):
+        return ParseResult(intent="rto_not_wanted", confidence=0.92)
+
+    # 8. Prepaid switch
+    if _PREPAID_RE.search(cleaned):
+        return ParseResult(intent="prepaid", confidence=0.94)
+
+    # 9. Reattempt date / weekday / slot
+    day_offset, weekday, slot = _extract_day_weekday_slot(cleaned)
+    if (day_offset is not None or weekday is not None) and slot is not None:
+        return ParseResult(
+            intent="reattempt",
+            day_offset=day_offset,
+            weekday=weekday,
+            slot=slot,
+            confidence=0.96,
+        )
+    if day_offset is not None or weekday is not None or slot is not None:
+        return ParseResult(
+            intent="reattempt",
+            day_offset=day_offset,
+            weekday=weekday,
+            slot=slot,
+            confidence=0.65,
+        )
+
+    # 10. Confirm yes / no (short replies)
+    if is_confirm_no(cleaned):
+        return ParseResult(intent="confirm_no", confidence=0.9)
+    if is_confirm_yes(cleaned):
+        return ParseResult(intent="confirm_yes", confidence=0.9)
+
+    return ParseResult(intent="unclear", confidence=0.0)
+
+
+def parse_reattempt(text: str, today_ist: date) -> ParsedReattempt | None:
+    """Backward-compatible helper for Phase 01 tests and routes."""
+    day_offset, _weekday, slot = _extract_day_weekday_slot(text or "")
     if day_offset is None or slot is None:
         return None
-
     target = resolve_reattempt_date(today_ist, day_offset)
     return ParsedReattempt(date=target.isoformat(), slot=slot, day_offset=day_offset)
 
 
 def is_confirm_yes(text: str) -> bool:
-    """Return True if the customer message confirms the pending proposal."""
     if not text or is_confirm_no(text):
         return False
     return bool(_CONFIRM_YES_RE.search(text.strip()))
 
 
 def is_confirm_no(text: str) -> bool:
-    """Return True if the customer message rejects or asks to change the pending proposal."""
     if not text:
         return False
     return bool(_CONFIRM_NO_RE.search(text.strip()))

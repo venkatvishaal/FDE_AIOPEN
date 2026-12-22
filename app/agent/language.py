@@ -1,0 +1,54 @@
+from __future__ import annotations
+
+import re
+from typing import Literal
+
+Language = Literal["en", "hi", "hinglish", "ta"]
+
+NORTH_CITIES = {"delhi", "lucknow", "patna", "jaipur"}
+TAMIL_CITIES = {"chennai", "coimbatore"}
+
+_DEVANAGARI_RE = re.compile(r"[\u0900-\u097F]")
+_TAMIL_RE = re.compile(r"[\u0B80-\u0BFF]")
+
+_HINGLISH_MARKERS_RE = re.compile(
+    r"\b(?:haan|han|nahi|nahin|kal|parso|parson|bhaiya|hai|hain|theek|thik|"
+    r"chahiye|subah|dopahar|shaam|sham|galat|paas|ke|mein|aaj|bhej|karo|"
+    r"kya|wapas|le|jao|hoon|kar|sakta|toh|lunga|ghar|band|tha|pagal|bekaar|"
+    r"dimaag|mat|khao|rakh|batao|kaun|jeeta|maine|kiya|apna|pata|naam|"
+    r"bhejna|pehle|phir|baar|kyun|accha|ek|ab|abhi|mera)\b",
+    re.IGNORECASE,
+)
+
+
+def city_language_prior(city: str | None) -> Language:
+    """Default language prior from customer city."""
+    city_norm = (city or "").strip().lower()
+    if city_norm in NORTH_CITIES:
+        return "hinglish"
+    if city_norm in TAMIL_CITIES:
+        return "ta"
+    return "en"
+
+
+def detect_language(
+    text: str | None = None,
+    *,
+    preferred_language: str | None = None,
+    city: str | None = None,
+) -> Language:
+    """Pick language from preferred_language, then script, then Hinglish markers, else city."""
+    if preferred_language:
+        norm = preferred_language.strip().lower()
+        if norm in {"en", "hi", "hinglish", "ta"}:
+            return norm  # type: ignore[return-value]
+
+    if text:
+        if _TAMIL_RE.search(text):
+            return "ta"
+        if _DEVANAGARI_RE.search(text):
+            return "hi"
+        if _HINGLISH_MARKERS_RE.search(text):
+            return "hinglish"
+
+    return city_language_prior(city)
