@@ -3,22 +3,20 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-# Strip common leading phrases before the actual street address.
+# Strip leading phrases ("Address wrong.", "my new address is") before the street address.
 _PREFIX_RE = re.compile(
-    r"^(?:"
-    r"the address is wrong\.\s*(?:it is\s*)?"
-    r"|house no is missing\.\s*(?:full address:\s*)?"
-    r"|wrong address\.\s*(?:new address:\s*)?"
-    r"|new address:\s*|address:\s*"
-    r"|address galat hai\.\s*"
-    r"|ghar ka number missing tha\.\s*"
-    r"|pata galat hai\.\s*"
-    r"|पता गलत है[।.]?\s*"
-    r"|नया पता[:\s]*"
-    r"|घर का नंबर नहीं था[।.]?\s*"
-    r"|முகவரி தவறு[।.]?\s*"
-    r"|புதிய முகவரி[:\s]*"
-    r")",
+    r"^(?:(?:"
+    r"(?:(?:the|my)\s+)?address\s+(?:is\s+)?(?:wrong|incorrect|galat)(?:\s+hai)?\b"
+    r"|(?:wrong|incorrect|galat)\s+(?:address|pata)(?:\s+hai)?\b"
+    r"|(?:(?:the|my|mera)\s+)?(?:new|correct|full|naya|sahi)\s+(?:address|pata)(?:\s+(?:is|hai))?\b"
+    r"|(?:(?:the|my)\s+)?address\s+is\b(?!\s+(?:correct|right|same|fine|ok|sahi)\b)(?=.*\d)"
+    r"|address\s*[:\-]"
+    r"|house no is missing\b"
+    r"|ghar ka number missing tha\b"
+    r"|pata galat(?:\s+hai)?\b"
+    r"|पता गलत है|नया पता|घर का नंबर नहीं था"
+    r"|முகவரி தவறு|புதிய முகவரி"
+    r")[\s.,:;!।\-]*(?:it is\s+)?)+",
     re.IGNORECASE,
 )
 
