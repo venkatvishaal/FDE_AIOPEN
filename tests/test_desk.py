@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from app.clock import IST, freeze
 from app.desk import routes as desk_routes
 from app.desk.auth import auth_limiter
+from app.outbox.queue import ActionConflict
 from app.tms.fake import FakeTMS
 
 
@@ -67,7 +68,7 @@ def _setup_desk_env(monkeypatch: Any) -> dict[str, Any]:
     monkeypatch.setattr(
         desk_routes,
         "enqueue",
-        lambda cid, ndr, act: (
+        lambda cid, ndr, act, *, by_desk: (
             state["enqueued"].append((cid, act)),
             {"intent_id": "intent-desk-1", "status": "approved"},
         )[1],
@@ -189,3 +190,24 @@ def test_desk_can_update_address_after_handoff(monkeypatch: Any) -> None:
         monkeypatch.setattr(desk_routes, "get_tms_client", Down)
         assert send("110001").status_code == 503
         assert len(state["enqueued"]) == 1
+
+
+def test_conflicting_desk_action_is_refused_with_a_reason(monkeypatch: Any) -> None:
+    state = _setup_desk_env(monkeypatch)
+    now = datetime(2026, 12, 21, 11, 0, tzinfo=IST)
+    state["conv"].update(lock_by="desk", lock_until=now + timedelta(minutes=10))
+
+    def refuse(*_args: Any, **_kwargs: Any) -> None:
+        raise ActionConflict("return_is_final")
+
+    monkeypatch.setattr(desk_routes, "enqueue", refuse)
+    from app.main import app
+
+    with freeze(now), TestClient(app) as client:
+        r = client.post(
+            "/desk/api/conversations/conv-d1/actions",
+            json={"action": {"type": "prepaid"}},
+            auth=("desk", "desk-pass-123456"),
+        )
+    assert r.status_code == 409
+    assert "already being returned" in r.json()["detail"]

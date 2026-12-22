@@ -96,7 +96,7 @@ class PostgresSchedulerStore:
                 )
                 if updated.rowcount != 1:
                     return
-        add_message(conv["id"], "out", "bot", text, masked_text=text)
+        add_message(conv["id"], "out", "bot", text)
 
     def handoff_to_desk(self, conv: dict[str, Any], text: str, ts: datetime) -> None:
         with get_conn() as conn:
@@ -111,7 +111,7 @@ class PostgresSchedulerStore:
                 )
                 if updated.rowcount != 1:
                     return
-        add_message(conv["id"], "out", "bot", text, masked_text=text)
+        add_message(conv["id"], "out", "bot", text)
 
 
 def _facts(conv: dict[str, Any]) -> dict[str, Any]:

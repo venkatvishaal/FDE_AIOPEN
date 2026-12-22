@@ -31,9 +31,9 @@ def slot_label(lang: str, slot: str) -> str:
 
 def send_bot_message(conversation_id: str, text: str) -> dict[str, Any]:
     """Store an outbound bot message on the simulated chat channel."""
-    return add_message(conversation_id, "out", "bot", text, masked_text=text)
+    return add_message(conversation_id, "out", "bot", text)
 
 
 def record_customer_message(conversation_id: str, text: str) -> dict[str, Any]:
     """Store an inbound customer message on the simulated chat channel."""
-    return add_message(conversation_id, "in", "customer", text, masked_text=text)
+    return add_message(conversation_id, "in", "customer", text)

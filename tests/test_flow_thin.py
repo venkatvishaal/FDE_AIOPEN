@@ -95,7 +95,6 @@ def test_thin_chat_flow_with_enqueued_outbox(monkeypatch: Any) -> None:
         direction: str,
         author: str,
         text: str,
-        masked_text: str | None = None,
     ) -> dict[str, Any]:
         msg = {
             "id": f"m-{len(store['messages']) + 1}",

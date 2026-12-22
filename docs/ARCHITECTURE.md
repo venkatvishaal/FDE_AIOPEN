@@ -88,7 +88,7 @@ sequenceDiagram
 
 ## Data flow and storage
 
-PII (phone, name, address) is stored only in Postgres tables `ndr` and `pii_vault`. Messages are stored twice: `text` (raw, desk-visible) and `masked_text` (sent to the model). Logs carry ids only.
+PII (phone, name, address) from the NDR feed is stored once, in `pii_vault` (city and pincode are columns of `ndr`). Messages are stored once, as the customer typed them, for the desk; masking happens in memory just before a model call. A corrected address is also kept in the signed `action_intent` that sends it. Logs carry ids only.
 
 ## From 10 to 10,000 conversations a day
 

@@ -33,7 +33,7 @@ from app.db.repo import (
 )
 from app.llm.cache import PostgresLLMCache
 from app.llm.client import LLMClient
-from app.outbox.queue import enqueue
+from app.outbox.queue import ActionConflict, enqueue
 from app.policy.hijack import city_for_pincode
 from app.tms.client import get_tms_client
 
@@ -256,15 +256,30 @@ def post_customer_message(token: str, body: MessageIn) -> MessagesResponse:
     pii = get_pii(conv["ndr_id"])
     agent = _load_agent(conv, history)
     agent.phone_last4 = re.sub(r"\D", "", str(pii.get("phone") or ""))[-4:]
-    replies = handle_turn(
-        agent,
-        text,
-        now,
-        llm_client=_llm_client(),
-        pincode_checker=lambda pincode: get_tms_client().check_pincode(pincode),
-        enqueue_fn=_enqueue,
-        pii=pii,
-    )
+    try:
+        replies = handle_turn(
+            agent,
+            text,
+            now,
+            llm_client=_llm_client(),
+            pincode_checker=lambda pincode: get_tms_client().check_pincode(pincode),
+            enqueue_fn=_enqueue,
+            pii=pii,
+        )
+    except ActionConflict as exc:
+        # The desk or another tab acted first: write nothing and leave the stored state alone.
+        logger.info(
+            json.dumps(
+                {
+                    "event": "action_conflict",
+                    "reason": exc.reason,
+                    "conversation_id": conv["id"],
+                    "ndr_id": conv["ndr_id"],
+                }
+            )
+        )
+        reply = render_message(agent.language, "already_resolved", outcome="resolved")
+        return MessagesResponse(messages=[_serialize_message(send_bot_message(conv["id"], reply))])
 
     if queued or agent.state not in {"resolved", "opted_out"}:
         # The writer, not the chat, marks a booking resolved once the TMS confirms it.

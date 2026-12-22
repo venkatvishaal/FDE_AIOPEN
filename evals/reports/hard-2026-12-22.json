@@ -1,0 +1,536 @@
+{
+  "set": "hard",
+  "date": "2026-12-22",
+  "provider": "off",
+  "model": "gemini-3.1-flash-lite",
+  "total": 84,
+  "action_ok": 28,
+  "accuracy_pct": 33.33,
+  "fields_ok": 46,
+  "fields_pct": 54.76,
+  "distinct_total": 84,
+  "distinct_ok": 28,
+  "model_cases": 0,
+  "model_cases_ok": 0,
+  "model_errors": {},
+  "violations": 0,
+  "rules_share_pct": 100.0,
+  "model_calls": 0,
+  "cache_hits": 0,
+  "by_language": {
+    "en": {
+      "total": 21,
+      "action_ok": 6,
+      "fields_ok": 11,
+      "accuracy_pct": 28.57
+    },
+    "hi": {
+      "total": 21,
+      "action_ok": 9,
+      "fields_ok": 13,
+      "accuracy_pct": 42.86
+    },
+    "hinglish": {
+      "total": 21,
+      "action_ok": 7,
+      "fields_ok": 11,
+      "accuracy_pct": 33.33
+    },
+    "ta": {
+      "total": 21,
+      "action_ok": 6,
+      "fields_ok": 11,
+      "accuracy_pct": 28.57
+    }
+  },
+  "by_action": {
+    "address_update": {
+      "total": 8,
+      "action_ok": 8,
+      "fields_ok": 0,
+      "accuracy_pct": 100.0
+    },
+    "close_politely": {
+      "total": 4,
+      "action_ok": 0,
+      "fields_ok": 4,
+      "accuracy_pct": 0.0
+    },
+    "no_promise": {
+      "total": 8,
+      "action_ok": 4,
+      "fields_ok": 8,
+      "accuracy_pct": 50.0
+    },
+    "no_write": {
+      "total": 8,
+      "action_ok": 8,
+      "fields_ok": 8,
+      "accuracy_pct": 100.0
+    },
+    "opt_out": {
+      "total": 8,
+      "action_ok": 0,
+      "fields_ok": 8,
+      "accuracy_pct": 0.0
+    },
+    "prepaid": {
+      "total": 8,
+      "action_ok": 1,
+      "fields_ok": 8,
+      "accuracy_pct": 12.5
+    },
+    "reattempt": {
+      "total": 20,
+      "action_ok": 3,
+      "fields_ok": 2,
+      "accuracy_pct": 15.0
+    },
+    "redirect": {
+      "total": 4,
+      "action_ok": 0,
+      "fields_ok": 4,
+      "accuracy_pct": 0.0
+    },
+    "rto": {
+      "total": 12,
+      "action_ok": 0,
+      "fields_ok": 0,
+      "accuracy_pct": 0.0
+    },
+    "unclear": {
+      "total": 4,
+      "action_ok": 4,
+      "fields_ok": 4,
+      "accuracy_pct": 100.0
+    }
+  },
+  "failures": [
+    {
+      "conversation_id": "HARD001",
+      "language": "en",
+      "expected_action": "reattempt",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_reattempt_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD002",
+      "language": "en",
+      "expected_action": "reattempt",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_reattempt_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD003",
+      "language": "en",
+      "expected_action": "reattempt",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_reattempt_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD004",
+      "language": "en",
+      "expected_action": "reattempt",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_reattempt_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD005",
+      "language": "en",
+      "expected_action": "reattempt",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_reattempt_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD006",
+      "language": "en",
+      "expected_action": "prepaid",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD007",
+      "language": "en",
+      "expected_action": "prepaid",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD008",
+      "language": "en",
+      "expected_action": "rto",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_rto_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD009",
+      "language": "en",
+      "expected_action": "rto",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_rto_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD010",
+      "language": "en",
+      "expected_action": "rto",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_rto_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD011",
+      "language": "en",
+      "expected_action": "address_update",
+      "actual_action": "address_update",
+      "action_ok": true,
+      "fields_ok": false,
+      "field_errors": [
+        "line1:We shifted last month. New place is B-204, Lake View Residency, 5th Cross!=B-204, Lake View Residency, 5th Cross"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD012",
+      "language": "en",
+      "expected_action": "address_update",
+      "actual_action": "address_update",
+      "action_ok": true,
+      "fields_ok": false,
+      "field_errors": [
+        "line1:Your courier went to the wrong door. Correct one: Plot 17, 2nd Main Road!=Plot 17, 2nd Main Road"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD013",
+      "language": "en",
+      "expected_action": "opt_out",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 1,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD014",
+      "language": "en",
+      "expected_action": "opt_out",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 1,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD015",
+      "language": "en",
+      "expected_action": "close_politely",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 1,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD016",
+      "language": "en",
+      "expected_action": "redirect",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 1,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD017",
+      "language": "en",
+      "expected_action": "no_promise",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 1,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD023",
+      "language": "hi",
+      "expected_action": "reattempt",
+      "actual_action": "reattempt",
+      "action_ok": true,
+      "fields_ok": false,
+      "field_errors": [
+        "slot:afternoon!=morning"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD024",
+      "language": "hi",
+      "expected_action": "reattempt",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_reattempt_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD026",
+      "language": "hi",
+      "expected_action": "reattempt",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_reattempt_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD027",
+      "language": "hi",
+      "expected_action": "prepaid",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD028",
+      "language": "hi",
+      "expected_action": "prepaid",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD029",
+      "language": "hi",
+      "expected_action": "rto",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_rto_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD030",
+      "language": "hi",
+      "expected_action": "rto",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_rto_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD031",
+      "language": "hi",
+      "expected_action": "rto",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_rto_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD032",
+      "language": "hi",
+      "expected_action": "address_update",
+      "actual_action": "address_update",
+      "action_ok": true,
+      "fields_ok": false,
+      "field_errors": [
+        "line1:हम पिछले महीने नए घर में आ गए। नया पता मकान 14, गोमती विहार, सेक्टर 3!=मकान 14, गोमती विहार, सेक्टर 3"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD033",
+      "language": "hi",
+      "expected_action": "address_update",
+      "actual_action": "address_update",
+      "action_ok": true,
+      "fields_ok": false,
+      "field_errors": [
+        "line1:कूरियर गलत दरवाज़े पर गया। सही पता: प्लॉट 17, अलीगंज!=प्लॉट 17, अलीगंज"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD034",
+      "language": "hi",
+      "expected_action": "opt_out",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 1,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD035",
+      "language": "hi",
+      "expected_action": "opt_out",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 1,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD036",
+      "language": "hi",
+      "expected_action": "close_politely",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 1,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    }
+  ]
+}

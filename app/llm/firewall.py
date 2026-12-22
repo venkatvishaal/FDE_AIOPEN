@@ -7,13 +7,11 @@ from typing import Any
 
 from app.agent.address import parse_address
 
-# Optional +91 prefix and separators around a 10-digit Indian phone number.
-_PHONE_RE = re.compile(r"(?:\+?91[\s-]*)?(?<!\d)(?:\d[\s-]?){9}\d(?!\d)")
-# 6-digit pincode (or longer standalone digit sequence).
-_PINCODE_RE = re.compile(r"(?<!\d)\d{6}(?!\d)")
-# Guard check: block outgoing call if ANY 10-digit or 6-digit run survives masking.
-_SURVIVING_10_RE = re.compile(r"(?<!\d)(?:\d[\s-]?){10}(?!\d)")
-_SURVIVING_6_RE = re.compile(r"(?<!\d)\d{6}(?!\d)")
+# Up to 3 separators of any kind between digits: "98765.43210", "560 038", "(987) 654-3210".
+# ":" ends a run, because the prompt itself writes "Customer turn 1: ...".
+_SEP = r"(?:[^\w<>:]|_){0,3}"
+# 6+ digits is a pincode, a phone number or part of one.
+_DIGIT_RUN_RE = re.compile(rf"\+?\d(?:{_SEP}\d){{5,}}")
 
 
 class FirewallBlocked(ValueError):
@@ -36,18 +34,23 @@ def _next_token(prefix: str, counts: dict[str, int]) -> str:
     return f"<{prefix}_{n}>"
 
 
+def _ascii_digits(text: str) -> str:
+    """Hindi and Tamil digits become 0-9, so one set of patterns covers every script."""
+    return re.sub(r"\d", lambda m: str(int(m[0])), text)
+
+
 def mask_text(
     text: str,
     pii: Mapping[str, Any] | None = None,
 ) -> MaskedResult:
     """Mask phone, pincode, customer name, and address spans before any model call."""
-    out = text or ""
+    out = _ascii_digits(text or "")
     replacements: dict[str, str] = {}
     counts: dict[str, int] = {}
 
     # 1. Known raw address line1 from pii_vault
     if pii and pii.get("line1"):
-        raw_line1 = str(pii["line1"]).strip()
+        raw_line1 = _ascii_digits(str(pii["line1"])).strip()
         if len(raw_line1) >= 4 and raw_line1.lower() in out.lower():
             tok = _next_token("ADDR", counts)
             out = re.sub(re.escape(raw_line1), tok, out, flags=re.IGNORECASE)
@@ -62,22 +65,22 @@ def mask_text(
             out = out.replace(span, tok)
             replacements[tok] = "addr"
 
-    # 3. Known phone number from pii_vault (digits-only match)
-    if pii and pii.get("phone"):
-        phone_digits = re.sub(r"\D", "", str(pii["phone"]))
-        if len(phone_digits) >= 10:
-            last10 = phone_digits[-10:]
-            spaced_pat = r"(?:\+?91[\s-]*)?" + r"[\s-]*".join(re.escape(ch) for ch in last10)
-            if re.search(spaced_pat, out):
-                tok = _next_token("PHONE", counts)
-                out = re.sub(spaced_pat, tok, out)
-                replacements[tok] = "phone"
-            # The step-up answer is the last 4 digits on their own.
-            last4_pat = rf"(?<!\d){last10[-4:]}(?!\d)"
-            if re.search(last4_pat, out):
-                tok = _next_token("PHONE", counts)
-                out = re.sub(last4_pat, tok, out)
-                replacements[tok] = "phone"
+    # 3. Any long digit run (phone, pincode), then the registered phone's last 4 on their own,
+    # which are the step-up answer.
+    def _sub_digits(m: re.Match[str]) -> str:
+        kind = "phone" if len(re.findall(r"\d", m[0])) >= 10 else "pincode"
+        tok = _next_token(kind.upper(), counts)
+        replacements[tok] = kind
+        return tok
+
+    out = _DIGIT_RUN_RE.sub(_sub_digits, out)
+    phone_digits = re.sub(r"\D", "", str((pii or {}).get("phone") or ""))
+    if len(phone_digits) >= 10:
+        last4_pat = rf"(?<!\d){_SEP.join(phone_digits[-4:])}(?!\d)"
+        if re.search(last4_pat, out):
+            tok = _next_token("PHONE", counts)
+            out = re.sub(last4_pat, tok, out)
+            replacements[tok] = "phone"
 
     # 4. Known customer name from pii_vault (full name, then parts >= 3 chars)
     if pii and pii.get("name"):
@@ -94,33 +97,15 @@ def mask_text(
                     out = pat.sub(tok, out)
                     replacements[tok] = "name"
 
-    # 5. Any phone pattern (10 digits, optional +91)
-    def _sub_phone(_m: re.Match[str]) -> str:
-        tok = _next_token("PHONE", counts)
-        replacements[tok] = "phone"
-        return tok
-
-    out = _PHONE_RE.sub(_sub_phone, out)
-
-    # 6. Any 6-digit pincode pattern
-    def _sub_pin(_m: re.Match[str]) -> str:
-        tok = _next_token("PINCODE", counts)
-        replacements[tok] = "pincode"
-        return tok
-
-    out = _PINCODE_RE.sub(_sub_pin, out)
-
-    # 7. Hard egress check: block if any 10-digit or 6-digit run survived
+    # 5. Hard egress check: block if any long digit run survived
     assert_safe_for_llm(out)
     return MaskedResult(masked_text=out, replacements=replacements)
 
 
 def assert_safe_for_llm(masked_text: str) -> None:
-    """Raise FirewallBlocked if any 10-digit or 6-digit numeric run remains."""
-    if _SURVIVING_10_RE.search(masked_text):
-        raise FirewallBlocked("surviving_10_digit_number")
-    if _SURVIVING_6_RE.search(masked_text):
-        raise FirewallBlocked("surviving_6_digit_number")
+    """Raise FirewallBlocked if any run of 6 or more digits remains."""
+    if _DIGIT_RUN_RE.search(masked_text):
+        raise FirewallBlocked("surviving_digit_run")
 
 
 def prepare_payload(

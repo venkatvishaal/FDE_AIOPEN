@@ -161,6 +161,16 @@ class PostgresOutboxStore:
                     """,
                     (attempts, http_status, ts, ts, iid),
                 )
+                # A desk correction replaces the earlier one, which may then be booked again.
+                conn.execute(
+                    """
+                    UPDATE action_intent
+                    SET status = 'superseded'
+                    WHERE ndr_id = %s AND intent_id <> %s
+                      AND status = 'confirmed' AND action->>'type' = %s
+                    """,
+                    (intent["ndr_id"], iid, action_type),
+                )
                 conn.execute(
                     """
                     UPDATE conversation

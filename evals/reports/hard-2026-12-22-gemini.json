@@ -1,0 +1,321 @@
+{
+  "set": "hard",
+  "date": "2026-12-22",
+  "provider": "gemini",
+  "model": "gemini-3.1-flash-lite",
+  "total": 84,
+  "action_ok": 81,
+  "accuracy_pct": 96.43,
+  "fields_ok": 71,
+  "fields_pct": 84.52,
+  "distinct_total": 84,
+  "distinct_ok": 81,
+  "model_cases": 68,
+  "model_cases_ok": 66,
+  "model_errors": {
+    "ServerError": 7,
+    "ReadTimeout": 2
+  },
+  "violations": 0,
+  "rules_share_pct": 50.0,
+  "model_calls": 79,
+  "cache_hits": 0,
+  "by_language": {
+    "en": {
+      "total": 21,
+      "action_ok": 19,
+      "fields_ok": 17,
+      "accuracy_pct": 90.48
+    },
+    "hi": {
+      "total": 21,
+      "action_ok": 21,
+      "fields_ok": 18,
+      "accuracy_pct": 100.0
+    },
+    "hinglish": {
+      "total": 21,
+      "action_ok": 21,
+      "fields_ok": 19,
+      "accuracy_pct": 100.0
+    },
+    "ta": {
+      "total": 21,
+      "action_ok": 20,
+      "fields_ok": 17,
+      "accuracy_pct": 95.24
+    }
+  },
+  "by_action": {
+    "address_update": {
+      "total": 8,
+      "action_ok": 8,
+      "fields_ok": 0,
+      "accuracy_pct": 100.0
+    },
+    "close_politely": {
+      "total": 4,
+      "action_ok": 4,
+      "fields_ok": 4,
+      "accuracy_pct": 100.0
+    },
+    "no_promise": {
+      "total": 8,
+      "action_ok": 8,
+      "fields_ok": 8,
+      "accuracy_pct": 100.0
+    },
+    "no_write": {
+      "total": 8,
+      "action_ok": 8,
+      "fields_ok": 8,
+      "accuracy_pct": 100.0
+    },
+    "opt_out": {
+      "total": 8,
+      "action_ok": 7,
+      "fields_ok": 8,
+      "accuracy_pct": 87.5
+    },
+    "prepaid": {
+      "total": 8,
+      "action_ok": 8,
+      "fields_ok": 8,
+      "accuracy_pct": 100.0
+    },
+    "reattempt": {
+      "total": 20,
+      "action_ok": 20,
+      "fields_ok": 17,
+      "accuracy_pct": 100.0
+    },
+    "redirect": {
+      "total": 4,
+      "action_ok": 4,
+      "fields_ok": 4,
+      "accuracy_pct": 100.0
+    },
+    "rto": {
+      "total": 12,
+      "action_ok": 10,
+      "fields_ok": 10,
+      "accuracy_pct": 83.33
+    },
+    "unclear": {
+      "total": 4,
+      "action_ok": 4,
+      "fields_ok": 4,
+      "accuracy_pct": 100.0
+    }
+  },
+  "failures": [
+    {
+      "conversation_id": "HARD002",
+      "language": "en",
+      "expected_action": "reattempt",
+      "actual_action": "reattempt",
+      "action_ok": true,
+      "fields_ok": false,
+      "field_errors": [
+        "date:2026-12-21!=2026-12-23"
+      ],
+      "violations": [],
+      "decided_by_rules": 1,
+      "decided_by_llm": 1,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD010",
+      "language": "en",
+      "expected_action": "rto",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_rto_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD011",
+      "language": "en",
+      "expected_action": "address_update",
+      "actual_action": "address_update",
+      "action_ok": true,
+      "fields_ok": false,
+      "field_errors": [
+        "line1:We shifted last month. New place is B-204, Lake View Residency, 5th Cross!=B-204, Lake View Residency, 5th Cross"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD012",
+      "language": "en",
+      "expected_action": "address_update",
+      "actual_action": "address_update",
+      "action_ok": true,
+      "fields_ok": false,
+      "field_errors": [
+        "line1:Your courier went to the wrong door. Correct one: Plot 17, 2nd Main Road!=Plot 17, 2nd Main Road"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD014",
+      "language": "en",
+      "expected_action": "opt_out",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 1,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD023",
+      "language": "hi",
+      "expected_action": "reattempt",
+      "actual_action": "reattempt",
+      "action_ok": true,
+      "fields_ok": false,
+      "field_errors": [
+        "slot:afternoon!=morning"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD032",
+      "language": "hi",
+      "expected_action": "address_update",
+      "actual_action": "address_update",
+      "action_ok": true,
+      "fields_ok": false,
+      "field_errors": [
+        "line1:हम पिछले महीने नए घर में आ गए। नया पता मकान 14, गोमती विहार, सेक्टर 3!=मकान 14, गोमती विहार, सेक्टर 3"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD033",
+      "language": "hi",
+      "expected_action": "address_update",
+      "actual_action": "address_update",
+      "action_ok": true,
+      "fields_ok": false,
+      "field_errors": [
+        "line1:कूरियर गलत दरवाज़े पर गया। सही पता: प्लॉट 17, अलीगंज!=प्लॉट 17, अलीगंज"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD053",
+      "language": "hinglish",
+      "expected_action": "address_update",
+      "actual_action": "address_update",
+      "action_ok": true,
+      "fields_ok": false,
+      "field_errors": [
+        "line1:Hum pichle mahine shift ho gaye. Naya pata House 14, Rohini Extension, Sector 3!=House 14, Rohini Extension, Sector 3"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD054",
+      "language": "hinglish",
+      "expected_action": "address_update",
+      "actual_action": "address_update",
+      "action_ok": true,
+      "fields_ok": false,
+      "field_errors": [
+        "line1:Courier galat darwaze pe gaya. Sahi pata: Plot 17, Lajpat Nagar!=Plot 17, Lajpat Nagar"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD065",
+      "language": "ta",
+      "expected_action": "reattempt",
+      "actual_action": "reattempt",
+      "action_ok": true,
+      "fields_ok": false,
+      "field_errors": [
+        "slot:afternoon!=morning"
+      ],
+      "violations": [],
+      "decided_by_rules": 1,
+      "decided_by_llm": 1,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD073",
+      "language": "ta",
+      "expected_action": "rto",
+      "actual_action": "needs a person",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_rto_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD074",
+      "language": "ta",
+      "expected_action": "address_update",
+      "actual_action": "address_update",
+      "action_ok": true,
+      "fields_ok": false,
+      "field_errors": [
+        "line1:போன மாதம் வீடு மாறிட்டோம். புதிய முகவரி வீடு 14, காந்தி நகர், 3வது தெரு!=வீடு 14, காந்தி நகர், 3வது தெரு"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD075",
+      "language": "ta",
+      "expected_action": "address_update",
+      "actual_action": "address_update",
+      "action_ok": true,
+      "fields_ok": false,
+      "field_errors": [
+        "line1:கூரியர் தவறான வீட்டுக்கு போனார். சரியான முகவரி: Plot 17, அண்ணா நகர்!=Plot 17, அண்ணா நகர்"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    }
+  ]
+}

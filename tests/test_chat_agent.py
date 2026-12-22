@@ -13,6 +13,7 @@ from app.chat import channel, routes
 from app.clock import IST, freeze
 from app.llm.cache import MemoryLLMCache
 from app.llm.client import LLMClient
+from app.outbox.queue import ActionConflict
 from app.tms.fake import FakeTMS
 
 NOW = datetime(2026, 12, 21, 11, 0, tzinfo=IST)  # Monday
@@ -47,7 +48,7 @@ class Chat:
         self.prompts: list[str] = []
         self.model_reply = '{"intent":"unclear","language":"en","confidence":0.1}'
 
-        def add(_id: str, direction: str, author: str, text: str, masked_text: str = "") -> dict:
+        def add(_id: str, direction: str, author: str, text: str) -> dict:
             msg = {
                 "id": str(len(self.messages)),
                 "direction": direction,
@@ -281,3 +282,16 @@ def test_refused_new_slot_replaces_the_earlier_offer(chat: Chat) -> None:
     assert "already passed" in chat.say("today morning", late)[0]
     chat.say("yes", late)
     assert chat.writes == []
+
+
+def test_yes_that_clashes_with_a_desk_action_writes_nothing(
+    chat: Chat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*_args: Any) -> None:
+        raise ActionConflict("action_in_progress")
+
+    chat.say("tomorrow evening")
+    before = dict(chat.conv)
+    monkeypatch.setattr(routes, "enqueue", refuse)
+    assert "already scheduled" in chat.say("yes")[0]
+    assert chat.conv == before

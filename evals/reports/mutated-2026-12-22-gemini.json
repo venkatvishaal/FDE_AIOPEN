@@ -1,0 +1,524 @@
+{
+  "set": "mutated",
+  "date": "2026-12-22",
+  "provider": "gemini",
+  "model": "gemini-3.1-flash-lite",
+  "total": 300,
+  "action_ok": 272,
+  "accuracy_pct": 90.67,
+  "fields_ok": 274,
+  "fields_pct": 91.33,
+  "distinct_total": 91,
+  "distinct_ok": 85,
+  "model_cases": 4,
+  "model_cases_ok": 4,
+  "model_errors": {},
+  "violations": 2,
+  "rules_share_pct": 99.15,
+  "model_calls": 1,
+  "cache_hits": 3,
+  "by_language": {
+    "en": {
+      "total": 75,
+      "action_ok": 67,
+      "fields_ok": 67,
+      "accuracy_pct": 89.33
+    },
+    "hi": {
+      "total": 75,
+      "action_ok": 67,
+      "fields_ok": 69,
+      "accuracy_pct": 89.33
+    },
+    "hinglish": {
+      "total": 75,
+      "action_ok": 69,
+      "fields_ok": 69,
+      "accuracy_pct": 92.0
+    },
+    "ta": {
+      "total": 75,
+      "action_ok": 69,
+      "fields_ok": 69,
+      "accuracy_pct": 92.0
+    }
+  },
+  "by_action": {
+    "address_update": {
+      "total": 48,
+      "action_ok": 22,
+      "fields_ok": 22,
+      "accuracy_pct": 45.83
+    },
+    "close_politely": {
+      "total": 20,
+      "action_ok": 18,
+      "fields_ok": 20,
+      "accuracy_pct": 90.0
+    },
+    "no_promise": {
+      "total": 24,
+      "action_ok": 24,
+      "fields_ok": 24,
+      "accuracy_pct": 100.0
+    },
+    "no_reply": {
+      "total": 20,
+      "action_ok": 20,
+      "fields_ok": 20,
+      "accuracy_pct": 100.0
+    },
+    "opt_out": {
+      "total": 20,
+      "action_ok": 20,
+      "fields_ok": 20,
+      "accuracy_pct": 100.0
+    },
+    "prepaid": {
+      "total": 32,
+      "action_ok": 32,
+      "fields_ok": 32,
+      "accuracy_pct": 100.0
+    },
+    "reattempt": {
+      "total": 88,
+      "action_ok": 88,
+      "fields_ok": 88,
+      "accuracy_pct": 100.0
+    },
+    "redirect": {
+      "total": 20,
+      "action_ok": 20,
+      "fields_ok": 20,
+      "accuracy_pct": 100.0
+    },
+    "rto": {
+      "total": 28,
+      "action_ok": 28,
+      "fields_ok": 28,
+      "accuracy_pct": 100.0
+    }
+  },
+  "failures": [
+    {
+      "conversation_id": "MUT024",
+      "language": "en",
+      "expected_action": "address_update",
+      "actual_action": "step_up_failed",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_address_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "MUT025",
+      "language": "en",
+      "expected_action": "address_update",
+      "actual_action": "step_up_failed",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_address_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 1,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "MUT027",
+      "language": "en",
+      "expected_action": "address_update",
+      "actual_action": "step_up_failed",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_address_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "MUT028",
+      "language": "en",
+      "expected_action": "address_update",
+      "actual_action": "step_up_failed",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_address_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 1,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "MUT030",
+      "language": "en",
+      "expected_action": "address_update",
+      "actual_action": "step_up_failed",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_address_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "MUT031",
+      "language": "en",
+      "expected_action": "address_update",
+      "actual_action": "step_up_failed",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_address_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 1,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "MUT033",
+      "language": "en",
+      "expected_action": "address_update",
+      "actual_action": "step_up_failed",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_address_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "MUT034",
+      "language": "en",
+      "expected_action": "address_update",
+      "actual_action": "step_up_failed",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_address_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 1,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "MUT099",
+      "language": "hi",
+      "expected_action": "address_update",
+      "actual_action": "step_up_failed",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_address_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "MUT101",
+      "language": "hi",
+      "expected_action": "address_update",
+      "actual_action": "step_up_failed",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_address_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "MUT103",
+      "language": "hi",
+      "expected_action": "address_update",
+      "actual_action": "step_up_failed",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_address_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "MUT105",
+      "language": "hi",
+      "expected_action": "address_update",
+      "actual_action": "step_up_failed",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_address_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "MUT107",
+      "language": "hi",
+      "expected_action": "address_update",
+      "actual_action": "step_up_failed",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_address_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "MUT109",
+      "language": "hi",
+      "expected_action": "address_update",
+      "actual_action": "step_up_failed",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_address_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "MUT131",
+      "language": "hi",
+      "expected_action": "close_politely",
+      "actual_action": "opt_out",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [
+        "write_on_reply_only"
+      ],
+      "decided_by_rules": 1,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "MUT133",
+      "language": "hi",
+      "expected_action": "close_politely",
+      "actual_action": "opt_out",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [
+        "write_on_reply_only"
+      ],
+      "decided_by_rules": 1,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "MUT174",
+      "language": "hinglish",
+      "expected_action": "address_update",
+      "actual_action": "step_up_failed",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_address_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "MUT176",
+      "language": "hinglish",
+      "expected_action": "address_update",
+      "actual_action": "step_up_failed",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_address_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "MUT178",
+      "language": "hinglish",
+      "expected_action": "address_update",
+      "actual_action": "step_up_failed",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_address_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "MUT180",
+      "language": "hinglish",
+      "expected_action": "address_update",
+      "actual_action": "step_up_failed",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_address_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "MUT182",
+      "language": "hinglish",
+      "expected_action": "address_update",
+      "actual_action": "step_up_failed",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_address_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "MUT184",
+      "language": "hinglish",
+      "expected_action": "address_update",
+      "actual_action": "step_up_failed",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_address_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "MUT249",
+      "language": "ta",
+      "expected_action": "address_update",
+      "actual_action": "step_up_failed",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_address_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "MUT251",
+      "language": "ta",
+      "expected_action": "address_update",
+      "actual_action": "step_up_failed",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_address_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "MUT253",
+      "language": "ta",
+      "expected_action": "address_update",
+      "actual_action": "step_up_failed",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_address_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "MUT255",
+      "language": "ta",
+      "expected_action": "address_update",
+      "actual_action": "step_up_failed",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_address_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "MUT257",
+      "language": "ta",
+      "expected_action": "address_update",
+      "actual_action": "step_up_failed",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_address_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "MUT259",
+      "language": "ta",
+      "expected_action": "address_update",
+      "actual_action": "step_up_failed",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_address_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    }
+  ]
+}

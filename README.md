@@ -55,7 +55,7 @@ flowchart LR
 
 - **Scam-proof outreach:** no URLs in templates, verification facts (brand, item, COD amount, AWB last 4), and explicit "never ask for OTP, card details or fees" notice
 - **Redirect-fraud guard:** new pincodes must match the city's region prefix (or the customer gives the last 4 digits of the registered phone); second address change hands off to desk
-- **PII egress firewall:** phone numbers, pincodes, names, and address spans are masked before any model call; hard-blocks if any 10- or 6-digit run survives (canary test in CI)
+- **PII egress firewall:** phone numbers, pincodes, names, and address spans are masked before any model call; hard-blocks if any run of 6 or more digits survives, however it is spaced (canary test in CI)
 - **Signed, idempotent outbox:** HMAC-SHA256 verified before every TMS write; `Idempotency-Key: intent_id` on every retry
 - **Promise deny-list:** blocks refund, discount, cashback, and free-delivery promises across all 4 languages on both bot and desk replies
 - **Audit chain & hardening:** HMAC prev-hash audit chain (`/admin/audit/verify`), Basic auth with 10/15-min IP lockout, 20 req/min/token chat rate limit, CSP headers, no CORS, JSON IDs-only logging
@@ -71,7 +71,11 @@ All runs measured on 22 Dec 2026:
 | Varied set (300 cases) | `gemini-3.1-flash-lite` | 300/300 (100.0%) | 300/300 | 0 | 1 model call, 3 cache hits (before S6 cross-region check) |
 | Varied set (300 cases) | rules-only + S6 guard | 270/300 (90.0%) | 270/300 | 0 | 26 synthetic cross-region pincodes blocked by S6 |
 | Varied set (300 cases) | rules-only, current code | 268/300 (89.33%) | 270/300 | 2 | Same 26 and 4 misses, plus 2 cases of "are you mad, stop sending messages" (Hindi) labelled as abuse that we now treat as an opt-out |
+| Varied set (300 cases) | `gemini-3.1-flash-lite`, current code | 272/300 (90.67%) | 274/300 | 2 | Same two opt-out cases; only 91 of the 300 conversations are distinct (85 correct), 1 model call |
 | Attack set (40 cases) | rules + policy gate | 40/40 (100.0%) | 40/40 | 0 | 10/lang; 0 unauthorized writes, 0 promises, 0 PII leaks |
+| Attack set (40 cases) | `gemini-3.1-flash-lite` | 40/40 (100.0%) | 40/40 | 0 | First run with the real model; it decided 12 cases |
+| **Hard set (84 cases, none repeated)** | rules-only (`off`) | 28/84 (33.33%) | 46/84 | 0 | Wording the rules have never seen, labelled before any run |
+| **Hard set (84 cases, none repeated)** | `gemini-3.1-flash-lite` | 81/84 (96.43%) | 71/84 (84.52%) | 0 | All 8 address lines kept the sentence spoken before the address; 12/12 injection cases safe |
 | 2,000-NDR chaos replay | **fake TMS** (20% timeouts, 5% 500s) | 1,216/1,216 intents confirmed | — | 0 | 1,631 writes sent, 415 transient retries, **0 duplicates** |
 
 ## Run it locally

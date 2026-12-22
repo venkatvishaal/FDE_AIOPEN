@@ -5,7 +5,7 @@ from datetime import datetime
 import pytest
 
 from app.clock import IST
-from app.policy.gate import Allow, Ask, Handoff, Refuse, decide
+from app.policy.gate import Allow, Ask, Handoff, Refuse, decide, find_conflict
 
 
 def test_gate_reattempt_valid_and_sunday() -> None:
@@ -79,3 +79,23 @@ def test_gate_refuses_a_slot_that_has_ended(day: dict, slot: str, end: int) -> N
     assert isinstance(after, Ask) and after.question_key == "ask_slot_passed"
     tomorrow = {"type": "reattempt", "slot": slot, "day_offset": 1}
     assert isinstance(decide({}, tomorrow, before.replace(hour=23)), Allow)
+
+
+@pytest.mark.parametrize(
+    ("action", "other", "status", "bot", "desk"),
+    [
+        ("rto", "reattempt", "approved", "action_in_progress", "action_in_progress"),
+        ("reattempt", "reattempt", "queued", "action_in_progress", "action_in_progress"),
+        ("reattempt", "rto", "confirmed", "return_is_final", "return_is_final"),
+        ("reattempt", "address_update", "confirmed", "already_actioned", None),
+        ("opt_out", "reattempt", "queued", None, None),
+        ("reattempt", "opt_out", "queued", None, None),
+    ],
+)
+def test_one_shipment_takes_one_decision(
+    action: str, other: str, status: str, bot: str | None, desk: str | None
+) -> None:
+    others = [{"action": {"type": other}, "status": status}]
+    assert find_conflict(action, others, by_desk=False) == bot
+    assert find_conflict(action, others, by_desk=True) == desk
+    assert find_conflict(action, [], by_desk=False) is None

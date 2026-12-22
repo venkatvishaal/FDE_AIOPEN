@@ -139,6 +139,7 @@ def _execute_action(
     enqueue_fn: ActionEnqueuer | None,
 ) -> str:
     conv.actions_executed.append(dict(action))
+    conv.partial_address = None
     if enqueue_fn is not None:
         enqueue_fn(dict(action))
     fmt = _base_fmt(conv)

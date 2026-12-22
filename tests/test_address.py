@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from app.agent.address import parse_address
+from app.llm.firewall import mask_text
 
 GOLD_PATH = Path("evals/sets/gold.jsonl")
 
@@ -74,3 +75,95 @@ def test_opening_phrase_never_reaches_the_courier(opening: str) -> None:
 @pytest.mark.parametrize("text", ["the address is correct, come tomorrow", "Address galat hai"])
 def test_opening_phrase_alone_is_not_an_address(text: str) -> None:
     assert parse_address(text) is None
+
+
+@pytest.mark.parametrize(
+    ("text", "line1"),
+    [
+        (
+            "Nobody lives there any more! My new home is C-12, Palm Grove, 3rd Cross, "
+            "near Lotus School, pincode 560041",
+            "C-12, Palm Grove, 3rd Cross",
+        ),
+        (
+            "Sorry, I moved out. Please deliver it to my updated address: No. 5, 2nd Main, "
+            "near Lotus School, pincode 560041",
+            "No. 5, 2nd Main",
+        ),
+        (  # "lane" before the phrase may be address text, so every word is kept
+            "The rider called from another lane? The right one is Flat 8, Dr. Rao Street, "
+            "near Lotus School, pincode 560041",
+            "The rider called from another lane? The right one is Flat 8, Dr. Rao Street",
+        ),
+        (
+            "The rider got lost. Address is wrong, correct location: Flat 8, Dr. Rao Street, "
+            "near Lotus School, pincode 560041",
+            "Flat 8, Dr. Rao Street",
+        ),
+        (
+            "हमने मकान बदल लिया है। हमारा नया पता यह है: फ्लैट 21, शांति कुंज, "
+            "Lotus School के पास, पिनकोड 226010",
+            "फ्लैट 21, शांति कुंज",
+        ),
+        ("सही पता: फ्लैट 21, शांति कुंज, Lotus School के पास, पिनकोड 226010", "फ्लैट 21, शांति कुंज"),
+        (
+            "Rider kahin aur chala gaya tha. Mera sahi address yeh hai - Flat 21, Shanti Kunj, "
+            "Lotus School ke paas, pincode 110024",
+            "Flat 21, Shanti Kunj",
+        ),
+        (
+            "டெலிவரி வேறு இடத்துக்கு போயிடுச்சு. எங்கள் சரியான முகவரி: கதவு எண் 21, பாரதி சாலை, "
+            "Lotus School அருகில், பின்கோடு 600040",
+            "கதவு எண் 21, பாரதி சாலை",
+        ),
+    ],
+)
+def test_sentence_before_the_address_is_dropped(text: str, line1: str) -> None:
+    parsed = parse_address(text)
+    assert parsed is not None
+    assert (parsed.line1, parsed.landmark) == (line1, "Lotus School")
+
+
+@pytest.mark.parametrize(
+    "line1",
+    [
+        "12, Dr. Rao Street",
+        "St. Mary's Road, House 4",
+        "No. 5, 2nd Main",
+        "Door No: 7, Block: C, Gandhi Nagar",
+        "Shanti Apts. Flat 302, M.G. Road",
+        "New Place - 12, Temple Street",
+        "Rose Villa, New Home Colony, 4th Cross",
+        # Address text before the phrase: keep it all rather than guess.
+        "Flat 5, Rose Villa. New address is 2nd floor",
+        "Rose Villa, Gandhipuram. My new address is 2nd floor",
+        "Rose Villa is my new address: 2nd floor",
+        "मकान 5, डॉ. राव मार्ग",
+        "எண். 5, டாக்டர். ராவ் தெரு",
+    ],
+)
+def test_real_address_text_is_never_cut(line1: str) -> None:
+    parsed = parse_address(line1 + ", near Lotus School, pincode 560041")
+    assert parsed is not None
+    assert (parsed.line1, parsed.landmark, parsed.pincode) == (line1, "Lotus School", "560041")
+
+
+def test_words_dropped_from_line1_are_still_masked_for_the_model() -> None:
+    masked = mask_text(
+        "We left Rosewood. New place is C-12, Palm Grove, near Lotus School, pincode 560041"
+    ).masked_text
+    assert masked == "<ADDR_1>"
+
+
+def test_short_address_without_street_words_is_not_a_pincode_reply() -> None:
+    text = "No. 5, 2nd Main, pincode 560041"
+    parsed = parse_address(text)
+    assert parsed is not None
+    assert (parsed.line1, parsed.is_pincode_only) == ("No. 5, 2nd Main", False)
+    assert mask_text(text).masked_text == "<ADDR_1>"
+
+
+@pytest.mark.parametrize("text", ["Sorry, 411021 hai", "sorry, pin 411021", "pincode 411021"])
+def test_pincode_reply_is_still_pincode_only(text: str) -> None:
+    parsed = parse_address(text)
+    assert parsed is not None and parsed.is_pincode_only and parsed.pincode == "411021"

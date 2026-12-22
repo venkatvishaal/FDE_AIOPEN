@@ -7,9 +7,18 @@ from psycopg import errors as pg_errors
 
 from app.clock import now_ist
 from app.db.conn import get_conn
+from app.policy.gate import find_conflict
 from app.policy.signing import canonical_json, compute_payload_hash, sign_intent
 
 INTENT_TTL_SECONDS = 1800  # +30 min per docs/API.md section 5
+
+
+class ActionConflict(Exception):
+    """Another action on the same shipment rules this one out."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
 
 
 def build_signed_intent(
@@ -48,12 +57,14 @@ def enqueue(
     ndr: dict[str, Any],
     action: dict[str, Any],
     *,
+    by_desk: bool = False,
     key: str | None = None,
 ) -> dict[str, Any]:
     """Insert a signed `approved` intent into action_intent.
 
     If a live intent ('approved', 'queued', 'sent', 'confirmed') already exists for the
     same (ndr_id, payload_hash), return that existing intent without creating a duplicate.
+    Raises ActionConflict if a different live intent on the shipment rules this one out.
     """
     intent = build_signed_intent(conversation_id, ndr, action, key=key)
 
@@ -82,21 +93,25 @@ def enqueue(
                 """,
                 (str(conversation_id),),
             )
-            existing = conn.execute(
+            live = conn.execute(
                 """
                 SELECT intent_id, conversation_id, ndr_id, awb, action, payload_hash,
                        exp, sig, status, attempts, last_status, last_error, created_at,
                        sent_at, confirmed_at
                 FROM action_intent
-                WHERE ndr_id = %s AND payload_hash = %s
+                WHERE ndr_id = %s
                   AND status IN ('approved', 'queued', 'sent', 'confirmed')
                 ORDER BY created_at ASC
-                LIMIT 1
                 """,
-                (intent["ndr_id"], intent["payload_hash"]),
-            ).fetchone()
-            if existing:
-                row = dict(existing)
+                (intent["ndr_id"],),
+            ).fetchall()
+            same = [r for r in live if r["payload_hash"] == intent["payload_hash"]]
+            others = [r for r in live if r["payload_hash"] != intent["payload_hash"]]
+            conflict = find_conflict(str(action["type"]), others, by_desk=by_desk)
+            if conflict:
+                raise ActionConflict(conflict)
+            if same:
+                row = dict(same[0])
                 row["intent_id"] = str(row["intent_id"])
                 row["conversation_id"] = str(row["conversation_id"])
                 row["action"] = dict(row["action"])

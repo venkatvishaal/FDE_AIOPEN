@@ -15,7 +15,7 @@ from app.db.repo import add_message, list_messages
 from app.desk.auth import require_desk_auth
 from app.desk.locks import compute_lock_update, holds_lock
 from app.desk.metrics import Metrics, load_metrics
-from app.outbox.queue import enqueue
+from app.outbox.queue import ActionConflict, enqueue
 from app.policy.gate import Allow, Ask, Handoff, Refuse, decide
 from app.policy.hijack import city_for_pincode
 from app.policy.promises import PromiseViolation, assert_no_promise
@@ -187,6 +187,12 @@ def _set_lock_db(
             )
 
 
+_CONFLICT_TEXT = {
+    "action_in_progress": "Another action on this shipment is still being sent. Try again shortly.",
+    "return_is_final": "This shipment is already being returned, so nothing else can be booked.",
+}
+
+
 def _format_refusal(decision: Ask | Refuse | Handoff) -> str:
     if isinstance(decision, Ask):
         if decision.question_key == "sunday_offer":
@@ -338,7 +344,7 @@ def api_desk_message(conv_id: str, body: DeskMessageIn, user: DeskUser) -> dict[
             detail=f"Blocked: promise phrase not allowed ({exc.term}).",
         ) from exc
 
-    msg = add_message(conv_id, "out", "desk", body.text.strip(), masked_text=body.text.strip())
+    msg = add_message(conv_id, "out", "desk", body.text.strip())
     audit.append("desk_message", conv_id, {"message_id": msg["id"]}, actor=user)
     return {
         "id": msg["id"],
@@ -379,7 +385,10 @@ def api_desk_action(conv_id: str, body: DeskActionIn, user: DeskUser) -> dict[st
     action = decision.action
     if action["type"] == "address_update":
         action = {**action, "city": city_for_pincode(conv["city"], action["pincode"])}
-    intent = enqueue(conv_id, conv, action)
+    try:
+        intent = enqueue(conv_id, conv, action, by_desk=True)
+    except ActionConflict as exc:
+        raise HTTPException(status_code=409, detail=_CONFLICT_TEXT[exc.reason]) from exc
     audit.append(
         "desk_action_enqueued",
         conv_id,

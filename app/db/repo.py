@@ -21,6 +21,12 @@ def canonical_json(obj: Any) -> str:
     return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
+def _raw_without_pii(event: dict[str, Any]) -> str:
+    """The event for `ndr.raw`; customer details belong only in pii_vault."""
+    kept = {k: v for k, v in event.items() if k not in {"customer", "address"}}
+    return json.dumps(kept, ensure_ascii=False)
+
+
 def _upsert_one_with_conn(
     conn: Any,
     event: dict[str, Any],
@@ -94,7 +100,7 @@ def _upsert_one_with_conn(
             preferred_language,
             item_name,
             status,
-            json.dumps(event, ensure_ascii=False),
+            _raw_without_pii(event),
         ),
     )
 
@@ -199,7 +205,7 @@ def upsert_ndr_batch(
                 preferred_language,
                 item_name,
                 status,
-                json.dumps(event, ensure_ascii=False),
+                _raw_without_pii(event),
             )
         )
         pii_rows.append((ndr_id, phone, phone_h, name, line1))
@@ -383,7 +389,6 @@ def add_message(
     direction: str,
     author: str,
     text: str,
-    masked_text: str | None = None,
 ) -> dict[str, Any]:
     msg_id = str(uuid.uuid4())
     ts = now_ist()
@@ -392,11 +397,11 @@ def add_message(
             conn.execute(
                 """
                 INSERT INTO message (
-                    id, conversation_id, direction, author, text, masked_text, created_at
+                    id, conversation_id, direction, author, text, created_at
                 )
-                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                VALUES (%s, %s, %s, %s, %s, %s)
                 """,
-                (msg_id, conversation_id, direction, author, text, masked_text or text, ts),
+                (msg_id, conversation_id, direction, author, text, ts),
             )
     return {
         "id": msg_id,
@@ -421,11 +426,11 @@ def start_conversation(conversation_id: str, first_text: str) -> bool:
             conn.execute(
                 """
                 INSERT INTO message (
-                    id, conversation_id, direction, author, text, masked_text, created_at
+                    id, conversation_id, direction, author, text, created_at
                 )
-                VALUES (%s, %s, 'out', 'bot', %s, %s, %s)
+                VALUES (%s, %s, 'out', 'bot', %s, %s)
                 """,
-                (str(uuid.uuid4()), conversation_id, first_text, first_text, ts),
+                (str(uuid.uuid4()), conversation_id, first_text, ts),
             )
     return True
 

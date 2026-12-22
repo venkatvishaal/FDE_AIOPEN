@@ -60,6 +60,9 @@ def _check_fields(
     if expected == "rto":
         if not executed or executed[-1]["type"] != "rto":
             return False, ["missing_rto_action"]
+        reason = executed[-1].get("reason")
+        if gold.get("reason") and reason != gold["reason"]:
+            return False, [f"reason:{reason}!={gold['reason']}"]
         return True, []
 
     return True, []

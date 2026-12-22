@@ -1,9 +1,14 @@
 from __future__ import annotations
 
 import json
+import re
 
+import pytest
+
+from app.db.repo import _raw_without_pii
 from app.llm.cache import MemoryLLMCache
 from app.llm.client import LLMClient
+from app.llm.firewall import FirewallBlocked, assert_safe_for_llm, mask_text, prepare_payload
 
 
 def test_firewall_canary_50_messages() -> None:
@@ -97,6 +102,46 @@ def test_daily_call_cap_stops_4th_call() -> None:
 
 
 def test_step_up_answer_is_masked() -> None:
-    from app.llm.firewall import mask_text
-
     assert "1521" not in mask_text("it is 1521", {"phone": "9167021521"}).masked_text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "98765.43210",
+        "(987) 654-3210",
+        "98765 / 43210",
+        "9 8 7 6 5 4 3 2 1 0",
+        "98765_43210",
+        "+91-98765\u201343210",
+        "९८७६५४३२१०",
+        "98765432",
+        "560 038",
+        "560.038",
+        "५६००३८",
+        "last four 3-2-1-0",
+        "last four ३२१०",
+    ],
+)
+def test_oddly_written_numbers_are_masked(text: str) -> None:
+    masked = mask_text(f"paise {text} dena", {"phone": "9876543210"}).masked_text
+    digits = [c for c in re.sub(r"<[A-Z]+_\d+>", "", masked) if c.isdigit()]
+    assert digits == []
+    with pytest.raises(FirewallBlocked):
+        assert_safe_for_llm("98765.43210")
+
+
+@pytest.mark.parametrize("text", ["COD 499 at 10-12 baje", "pincode 56003", "2 din baad, 5 pm"])
+def test_short_numbers_still_reach_the_model(text: str) -> None:
+    prompt, _ = prepare_payload("ADDRESS_ISSUE", [text, text])
+    assert prompt.count(text) == 2
+
+
+def test_stored_event_has_no_customer_details() -> None:
+    event = {
+        "ndr_id": "N1",
+        "courier_remark": "no answer",
+        "customer": {"name": "Kavya Sharma", "phone": "9876543210"},
+        "address": {"line1": "108, Civil Lines", "city": "Mumbai"},
+    }
+    assert json.loads(_raw_without_pii(event)) == {"ndr_id": "N1", "courier_remark": "no answer"}

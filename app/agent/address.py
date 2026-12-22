@@ -41,6 +41,37 @@ _STREET_HINT_RE = re.compile(
     re.IGNORECASE,
 )
 
+# "New place is", "correct one:", "सही पता:". Used only to trim line1, never to decide that a
+# message is an address: "the right one is 5 pm" is not one.
+_INTRO_RE = re.compile(
+    r"^(?:"
+    r"(?:(?:so|and|now|please\s+note|here\s+is|here's)\s+)?"
+    r"(?:(?:please\s+)?(?:send|deliver|bring)\b[^.,:;!?।\d]*?\bto\s+)?"
+    r"(?:(?:the|my|our)\s+)?(?:new|correct|right|updated|current|actual)\s+"
+    r"(?:address\b(?:\s+is\b)?|(?:place|one|home|location)(?:\s+is\b|\s*:))"
+    r"|(?:(?:mera|hamara|humara)\s+)?(?:naya|sahi)\s+"
+    r"(?:(?:pata|address)\b(?:\s+hai\b)?|ghar(?:\s+(?:yeh\s+|ye\s+)?hai\b|\s*:))"
+    r"|(?:(?:मेरा|हमारा)\s+)?(?:नया|सही)\s+"
+    r"(?:(?:पता|एड्रेस)(?:\s+है)?|घर(?:\s+(?:यह\s+|ये\s+)?है|\s*:))"
+    r"|(?:(?:என்|எங்கள்|எங்க)\s+)?(?:புதிய|புது|சரியான)\s+(?:முகவரி|அட்ரஸ்)"
+    r"|(?:yeh|ye)\s+hai\b|(?:यह|ये)\s+है"
+    r")(?=[\s.,:;!।\-])[\s.,:;!।\-]*",
+    re.IGNORECASE,
+)
+_SENTENCE_START_RE = re.compile(r"^|[.!?।;\n]\s*")
+_GREETING_RE = re.compile(
+    r"^(?:hi|hello|hey|sorry|yes|no|actually|sir|madam|bhai|haan|nahi|"
+    r"नमस्ते|माफ़ कीजिए|हाँ|नहीं|வணக்கம்|மன்னிக்கவும்|ஆம்|இல்லை)\s*,",
+    re.IGNORECASE,
+)
+# Signs that the words before an intro may be address text themselves. If so, nothing is cut.
+_MAYBE_ADDRESS_RE = re.compile(
+    r"[\d,]|\b(?:near|opp|opposite|behind|ke\s+pa+s|road|rd|street|st|lane|cross|nagar|colony|"
+    r"sector|block|apartments?|apts?|residency|villa|towers?|society|layout|extension|marg|gali)\b|"
+    r"के\s+पास|रोड|मार्ग|नगर|गली|कॉलोनी|सेक्टर|அருகில்|சாலை|தெரு|நகர்",
+    re.IGNORECASE,
+)
+
 
 @dataclass(frozen=True)
 class ParsedAddress:
@@ -48,7 +79,21 @@ class ParsedAddress:
     landmark: str | None
     pincode: str | None
     is_pincode_only: bool = False
-    raw_span: str = ""
+    raw_span: str = ""  # what the firewall masks; may be wider than line1
+
+
+def _drop_spoken_lead_in(line1: str) -> str:
+    """Drop sentences spoken before "new address is ..."; when in doubt keep every word."""
+    best = line1
+    for start in _SENTENCE_START_RE.finditer(line1):
+        if _MAYBE_ADDRESS_RE.search(_GREETING_RE.sub("", line1[: start.start()])):
+            break
+        rest = sentence = line1[start.end() :]
+        while intro := _INTRO_RE.match(rest) or _PREFIX_RE.match(rest):
+            rest = rest[intro.end() :]
+        if rest != sentence and (re.search(r"\d", rest) or _STREET_HINT_RE.search(rest)):
+            best = rest
+    return best
 
 
 def parse_address(text: str) -> ParsedAddress | None:
@@ -62,11 +107,15 @@ def parse_address(text: str) -> ParsedAddress | None:
 
     # Check pincode-only correction turn first (short message with digits and no street words).
     pin_matches = _PINCODE_ONLY_RE.findall(cleaned)
-    has_landmark_marker = any(p.search(cleaned) for p in _LANDMARK_PATTERNS)
+    before_pin = _PINCODE_TAIL_RE.sub("", cleaned)
+    has_landmark_marker = any(p.search(before_pin) for p in _LANDMARK_PATTERNS)
+    # "No. 5, 2nd Main, pincode 560041" has no street word but is still a full address.
+    has_door_number = before_pin != cleaned and re.search(r"\d.*,|,.*\d", before_pin)
     if (
         len(pin_matches) == 1
         and not _STREET_HINT_RE.search(cleaned)
         and not has_landmark_marker
+        and not has_door_number
         and len(cleaned) <= 60
         and not _PREFIX_RE.match(cleaned)
     ):
@@ -112,7 +161,7 @@ def parse_address(text: str) -> ParsedAddress | None:
             body = body[: lm.start()].strip()
             break
 
-    line1 = body.strip(" ,.।:") or None
+    line1 = _drop_spoken_lead_in(body).strip(" ,.।:") or None
     if line1 is None and pincode is None:
         return None
 

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any, Literal
@@ -42,6 +42,28 @@ class Handoff:
 
 
 GateDecision = Allow | Ask | Refuse | Handoff
+
+
+PENDING_STATUSES = {"approved", "queued", "sent"}
+
+
+def find_conflict(
+    action_type: str, others: Iterable[Mapping[str, Any]], *, by_desk: bool
+) -> str | None:
+    """Say why an action clashes with the shipment's other live intents, or None.
+
+    `others` are its approved, queued, sent or confirmed intents with a different payload.
+    """
+    if action_type == "opt_out":
+        return None
+    others = [o for o in others if o["action"]["type"] != "opt_out"]
+    if any(o["status"] in PENDING_STATUSES for o in others):
+        return "action_in_progress"
+    if any(o["action"]["type"] == "rto" for o in others):
+        return "return_is_final"
+    if others and not by_desk:
+        return "already_actioned"
+    return None
 
 
 def _book(target: date, slot: str, now: datetime) -> GateDecision:
