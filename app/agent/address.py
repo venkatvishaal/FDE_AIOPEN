@@ -46,19 +46,42 @@ _STREET_HINT_RE = re.compile(
 _INTRO_RE = re.compile(
     r"^(?:"
     r"(?:(?:so|and|now|please\s+note|here\s+is|here's)\s+)?"
-    r"(?:(?:please\s+)?(?:send|deliver|bring)\b[^.,:;!?।\d]*?\bto\s+)?"
+    r"(?:(?:(?:please|kindly)\s+)?(?:use|(?:send|deliver|bring)\b[^.,:;!?।\d]*?\bto)\s+)?"
     r"(?:(?:the|my|our)\s+)?(?:new|correct|right|updated|current|actual)\s+"
     r"(?:address\b(?:\s+is\b)?|(?:place|one|home|location)(?:\s+is\b|\s*:))"
-    r"|(?:(?:mera|hamara|humara)\s+)?(?:naya|sahi)\s+"
+    r"|(?:ab\s+)?(?:(?:mera|hamara|humara)\s+)?(?:naya|sahi)\s+"
     r"(?:(?:pata|address)\b(?:\s+hai\b)?|ghar(?:\s+(?:yeh\s+|ye\s+)?hai\b|\s*:))"
-    r"|(?:(?:मेरा|हमारा)\s+)?(?:नया|सही)\s+"
+    r"|(?:अब\s+)?(?:(?:मेरा|हमारा)\s+)?(?:नया|सही)\s+"
     r"(?:(?:पता|एड्रेस)(?:\s+है)?|घर(?:\s+(?:यह\s+|ये\s+)?है|\s*:))"
-    r"|(?:(?:என்|எங்கள்|எங்க)\s+)?(?:புதிய|புது|சரியான)\s+(?:முகவரி|அட்ரஸ்)"
+    r"|(?:(?:இப்போ|இப்போது|இப்ப)\s+)?(?:(?:என்|எங்கள்|எங்க)\s+)?(?:புதிய|புது|சரியான)\s+"
+    r"(?:முகவரி|அட்ரஸ்)(?:\s+இது(?:தான்)?)?"
+    # "Send to this address" can also point back at text already given, so it needs a colon or dash.
+    r"|(?:(?:(?:please|kindly)\s+)?(?:use|(?:send|deliver|bring)\b[^.,:;!?।\d]*?\bto)\s+this\s+address"
+    r"|(?:ab\s+)?(?:kripya\s+)?(?:is|naye|sahi)\s+(?:pate|address)\s+(?:par|pe)\s+"
+    r"bhej(?:o|na|iye|\s+(?:do|dena|dijiye))"
+    r"|(?:अब\s+)?(?:कृपया\s+)?(?:इस|नए|नये|सही)\s+(?:पते|एड्रेस)\s+(?:पर|पे)\s+"
+    r"भेज(?:ो|ना|िए|िये|\s+(?:दो|देना|दीजिए|दीजिये))"
+    r"|(?:இந்த|புதிய|புது|சரியான)\s+(?:முகவரிக்கு|அட்ரஸுக்கு)\s+"
+    r"(?:அனுப்பு|அனுப்புங்க|அனுப்புங்கள்|அனுப்பவும்))(?=\s*[:\-])"
     r"|(?:yeh|ye)\s+hai\b|(?:यह|ये)\s+है"
     r")(?=[\s.,:;!।\-])[\s.,:;!।\-]*",
     re.IGNORECASE,
 )
-_SENTENCE_START_RE = re.compile(r"^|[.!?।;\n]\s*")
+# "2 weeks ago": a digit that is not address text.
+_TIME_AGO = (
+    r"(?<!\S)\d+\s+(?:(?:days?|weeks?|months?|years?)\s+(?:ago|back)\b"
+    r"|(?:din|hafte|mahine|saal)\s+(?:pehle|pahle)\b"
+    r"|(?:दिन|हफ़्ते|हफ्ते|महीने|साल)\s+पहले"
+    r"|(?:நாள்|வாரம்|மாசம்|மாதம்|வருஷம்|வருடம்)\s+(?:முன்னாடி|முன்பு|முன்))"
+)
+_TIME_AGO_RE = re.compile(_TIME_AGO, re.IGNORECASE)
+# A comma starts a new sentence only after a bare "I moved,": "I moved to Rosewood," names a place.
+_SENTENCE_START_RE = re.compile(
+    r"^|[.!?।;\n]\s*"
+    r"|^(?:i|we)(?:'ve|\s+have)?(?:\s+just)?\s+(?:moved|shifted)(?:\s+(?:out|house|home))?"
+    rf"(?:\s+{_TIME_AGO})?\s*,\s*",
+    re.IGNORECASE,
+)
 _GREETING_RE = re.compile(
     r"^(?:hi|hello|hey|sorry|yes|no|actually|sir|madam|bhai|haan|nahi|"
     r"नमस्ते|माफ़ कीजिए|हाँ|नहीं|வணக்கம்|மன்னிக்கவும்|ஆம்|இல்லை)\s*,",
@@ -86,7 +109,8 @@ def _drop_spoken_lead_in(line1: str) -> str:
     """Drop sentences spoken before "new address is ..."; when in doubt keep every word."""
     best = line1
     for start in _SENTENCE_START_RE.finditer(line1):
-        if _MAYBE_ADDRESS_RE.search(_GREETING_RE.sub("", line1[: start.start()])):
+        before = _TIME_AGO_RE.sub("", _GREETING_RE.sub("", line1[: start.start()]))
+        if _MAYBE_ADDRESS_RE.search(before):
             break
         rest = sentence = line1[start.end() :]
         while intro := _INTRO_RE.match(rest) or _PREFIX_RE.match(rest):

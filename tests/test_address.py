@@ -125,6 +125,31 @@ def test_sentence_before_the_address_is_dropped(text: str, line1: str) -> None:
 
 
 @pytest.mark.parametrize(
+    "lead_in",
+    [
+        "The guard refused it. Kindly use the new address: ",
+        "Nobody is there. Please send it to this address: ",
+        "I moved, my new address is ",
+        "We have shifted 3 months ago, new address: ",
+        "We moved 2 weeks ago. New address: ",
+        "Woh purana ghar tha. Ab naya pata hai: ",
+        "Hum 2 mahine pehle nikal gaye. Is pate par bhejo: ",
+        "वह पुराना घर था। अब नया पता ",
+        "हम 2 साल पहले चले गए। इस पते पर भेजिए: ",
+        "வழி தவறிட்டார். சரியான முகவரி இது: ",
+        "அது பழைய வீடு. இப்போ புது அட்ரஸ்: ",
+        "2 வாரம் முன்பு மாறினோம். இந்த முகவரிக்கு அனுப்புங்க: ",
+    ],
+)
+def test_more_lead_ins_are_dropped_but_still_masked(lead_in: str) -> None:
+    text = lead_in + "C-12, Palm Grove, 3rd Cross, near Lotus School, pincode 560041"
+    parsed = parse_address(text)
+    assert parsed is not None
+    assert (parsed.line1, parsed.landmark) == ("C-12, Palm Grove, 3rd Cross", "Lotus School")
+    assert mask_text(text).masked_text == "<ADDR_1>"
+
+
+@pytest.mark.parametrize(
     "line1",
     [
         "12, Dr. Rao Street",
@@ -138,6 +163,21 @@ def test_sentence_before_the_address_is_dropped(text: str, line1: str) -> None:
         "Flat 5, Rose Villa. New address is 2nd floor",
         "Rose Villa, Gandhipuram. My new address is 2nd floor",
         "Rose Villa is my new address: 2nd floor",
+        "Rose Villa. Kindly use the new address: 2nd floor",
+        "Rosewood 5, 2 weeks ago. New address: 2nd floor",
+        "I moved to Rosewood, my new address is 2nd floor",
+        "I Block, my new address is 2nd floor",
+        "Rosewood. Come to 2nd floor",
+        # Without a colon, "this address" may be the one just given.
+        "Rosewood. Send it to this address, 2nd floor",
+        "Rosewood. Is pate par bhejo, 2nd floor",
+        "Rosewood. Is pate par bhejo Palm Grove: 2nd floor",
+        "Rose Villa. Ab naya pata hai: 2nd floor",
+        "शांति कुंज। इस पते पर भेजिए, फ्लैट 2",
+        "शांति नगर। अब नया पता फ्लैट 2",
+        "ரோஸ்வுட். இந்த முகவரிக்கு அனுப்புங்க, 2வது மாடி",
+        "காந்தி தெரு. இப்போ புது அட்ரஸ்: 2வது மாடி",
+        "காந்தி தெரு. சரியான முகவரி இது: 2வது மாடி",
         "मकान 5, डॉ. राव मार्ग",
         "எண். 5, டாக்டர். ராவ் தெரு",
     ],
