@@ -89,8 +89,8 @@ class Chat:
         app.include_router(routes.router)
         self.client = TestClient(app)
 
-    def say(self, text: str) -> list[str]:
-        with freeze(NOW):
+    def say(self, text: str, now: datetime = NOW) -> list[str]:
+        with freeze(now):
             resp = self.client.post("/c/t/messages", json={"text": text})
         assert resp.status_code == 200
         return [m["text"] for m in resp.json()["messages"]]
@@ -235,3 +235,49 @@ def test_late_yes_after_no_reply_handoff_still_confirms(chat: Chat) -> None:
     chat.conv.update(state="desk", owner="desk", outcome="no_reply")
     chat.say("yes")
     assert len(chat.writes) == 1
+
+
+def test_customer_who_returns_after_abuse_gets_a_person(chat: Chat) -> None:
+    chat.say("you useless idiots")
+    assert chat.say("you useless idiots") == []
+    assert chat.conv["state"] == "closed"
+    assert len(chat.say("sorry, please deliver tomorrow morning")) == 1
+    assert (chat.conv["state"], chat.conv["owner"]) == ("desk", "desk")
+    assert chat.writes == []
+
+
+def test_refusing_the_offered_day_drops_the_pending_booking(chat: Chat) -> None:
+    chat.say("tomorrow evening")
+    chat.say("yes, not tomorrow")
+    chat.say("yes")
+    assert chat.writes == []
+
+
+def test_bubble_has_no_blank_space_around_text(chat: Chat) -> None:
+    chat.say("tomorrow evening")
+    html = chat.client.get("/c/t").text
+    assert ">tomorrow evening</div>" in html
+
+
+@pytest.mark.parametrize(
+    ("late", "expected"),
+    [(timedelta(hours=2), "already passed"), (timedelta(days=1), "3 days ahead")],
+)
+def test_yes_after_the_slot_ran_out_asks_for_another(
+    chat: Chat, late: timedelta, expected: str
+) -> None:
+    chat.say("today morning")
+    assert expected in chat.say("yes", NOW + late)[0]
+    assert chat.say("yes", NOW + late) != []
+    assert chat.writes == []
+    chat.say("tomorrow evening", NOW + late)
+    chat.say("yes", NOW + late)
+    assert len(chat.writes) == 1
+
+
+def test_refused_new_slot_replaces_the_earlier_offer(chat: Chat) -> None:
+    late = NOW + timedelta(hours=2)
+    chat.say("tomorrow evening", late)
+    assert "already passed" in chat.say("today morning", late)[0]
+    chat.say("yes", late)
+    assert chat.writes == []

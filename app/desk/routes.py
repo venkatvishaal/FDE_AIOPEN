@@ -198,6 +198,8 @@ def _format_refusal(decision: Ask | Refuse | Handoff) -> str:
             return "Enter the house number and street."
         if decision.question_key == "ask_day_window":
             return "Re-attempt date must be between today and 3 days ahead (IST)."
+        if decision.question_key == "ask_slot_passed":
+            return "That slot has already ended today (IST). Pick a later slot or day."
         return f"More details needed: {decision.question_key}"
     if isinstance(decision, Refuse):
         return f"Blocked by policy gate: {decision.reason_key}"

@@ -8,17 +8,20 @@ from app.desk.metrics import compute_metrics_from_rows
 
 def test_metrics_counts_median_and_cost_estimate() -> None:
     t0 = datetime(2026, 12, 22, 10, 0, tzinfo=IST)
+    sample = {"is_sample": True}
     rows = [
         {"state": "awaiting_reply", "outcome": None, "attempted_at": t0, "resolved_at": None},
         {
             "state": "resolved",
             "outcome": "reattempt_scheduled",
+            **sample,
             "attempted_at": t0,
             "resolved_at": t0 + timedelta(minutes=30),
         },
         {
             "state": "resolved",
             "outcome": "address_updated",
+            **sample,
             "attempted_at": t0,
             "resolved_at": t0 + timedelta(minutes=90),
         },
@@ -50,3 +53,8 @@ def test_metrics_counts_median_and_cost_estimate() -> None:
     # 20 * 0.145 / 2 = 1.45 INR
     assert m.cost_per_rescue_inr_est == 1.45
     assert "INR 0" in m.cost_note
+
+    # A rescue outside the samples counts as a rescue but does not change the sample-only cost.
+    rows.append({**rows[1], "is_sample": False})
+    m = compute_metrics_from_rows(rows, outbound_messages=20, llm_calls_today=0)
+    assert (m.rescued, m.cost_per_rescue_inr_est) == (3, 1.45)

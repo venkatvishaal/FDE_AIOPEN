@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from datetime import datetime
 
+import pytest
+
 from app.clock import IST
 from app.policy.gate import Allow, Ask, Handoff, Refuse, decide
 
@@ -65,3 +67,15 @@ def test_gate_blocks_promises_and_post_opt_out() -> None:
         now,
     )
     assert isinstance(stopped, Refuse) and stopped.reason_key == "already_opted_out"
+
+
+@pytest.mark.parametrize("day", [{"day_offset": 0}, {"weekday": "mon"}, {"date": "2026-12-21"}])
+@pytest.mark.parametrize(("slot", "end"), [("morning", 12), ("afternoon", 16), ("evening", 20)])
+def test_gate_refuses_a_slot_that_has_ended(day: dict, slot: str, end: int) -> None:
+    proposal = {"type": "reattempt", "slot": slot, **day}
+    before = datetime(2026, 12, 21, end - 1, 59, tzinfo=IST)
+    assert isinstance(decide({}, proposal, before), Allow)
+    after = decide({}, proposal, before.replace(hour=end, minute=0))
+    assert isinstance(after, Ask) and after.question_key == "ask_slot_passed"
+    tomorrow = {"type": "reattempt", "slot": slot, "day_offset": 1}
+    assert isinstance(decide({}, tomorrow, before.replace(hour=23)), Allow)

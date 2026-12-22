@@ -15,8 +15,8 @@ PAID_IN_INR_PER_MTOK = 0.075 * 85.0
 PAID_OUT_INR_PER_MTOK = 0.30 * 85.0
 
 COST_NOTE = (
-    "Estimate at WhatsApp utility (INR 0.145/msg) and paid Flash-Lite list prices; "
-    "pilot runs at INR 0 on free tiers."
+    "Sample chats only. Estimate at WhatsApp utility (INR 0.145/msg) and paid Flash-Lite "
+    "list prices; pilot runs at INR 0 on free tiers."
 )
 
 
@@ -41,9 +41,10 @@ def compute_metrics_from_rows(
     llm_in_tokens: int = 0,
     llm_out_tokens: int = 0,
 ) -> Metrics:
-    """Pure KPI computation from conversation rows and usage totals."""
+    """Pure KPI computation. Cost covers sample chats only: `outbound_messages` counts theirs."""
     open_cnt = 0
     rescued_cnt = 0
+    sample_rescued = 0
     rto_cnt = 0
     desk_cnt = 0
     opted_out_cnt = 0
@@ -65,6 +66,7 @@ def compute_metrics_from_rows(
                 rto_cnt += 1
             else:
                 rescued_cnt += 1
+                sample_rescued += bool(row.get("is_sample"))
                 if outcome == "reattempt_scheduled":
                     reattempt_cnt += 1
 
@@ -79,7 +81,7 @@ def compute_metrics_from_rows(
     llm_cost = (llm_in_tokens / 1_000_000.0) * PAID_IN_INR_PER_MTOK + (
         llm_out_tokens / 1_000_000.0
     ) * PAID_OUT_INR_PER_MTOK
-    cost_per_rescue = round((msg_cost + llm_cost) / rescued_cnt, 2) if rescued_cnt > 0 else 0.0
+    cost_per_rescue = round((msg_cost + llm_cost) / sample_rescued, 2) if sample_rescued else 0.0
 
     return Metrics(
         open=open_cnt,
@@ -101,13 +103,19 @@ def load_metrics() -> Metrics:
     with get_conn() as conn:
         conv_rows = conn.execute(
             """
-            SELECT c.state, c.outcome, c.resolved_at, n.attempted_at
+            SELECT c.state, c.outcome, c.resolved_at, n.attempted_at, n.is_sample
             FROM conversation c
             JOIN ndr n ON n.ndr_id = c.ndr_id
             """
         ).fetchall()
         msg_row = conn.execute(
-            "SELECT count(*) AS cnt FROM message WHERE direction = 'out'"
+            """
+            SELECT count(*) AS cnt
+            FROM message m
+            JOIN conversation c ON c.id = m.conversation_id
+            JOIN ndr n ON n.ndr_id = c.ndr_id
+            WHERE m.direction = 'out' AND n.is_sample
+            """
         ).fetchone()
         llm_row = conn.execute(
             """

@@ -24,8 +24,8 @@
     <div id="thread" class="thread">
       {% for m in messages %}
       <div class="bubble {% if m.author == 'customer' %}bubble-customer{% elif m.author == 'desk' %}bubble-desk{% else %}bubble-bot{% endif %} {% if conv.language in ['hi', 'ta'] %}bubble-indic{% endif %}">
-        {% if m.author == 'desk' %}<div class="bubble-author">Desk</div>{% endif %}
-        {{ m.text }}
+        {%- if m.author == 'desk' %}<div class="bubble-author">Desk</div>{% endif %}
+        {{- m.text -}}
       </div>
       {% endfor %}
     </div>

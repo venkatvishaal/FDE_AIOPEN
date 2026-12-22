@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from app.agent.language import detect_language
 from app.agent.parser import parse
 
@@ -50,3 +52,67 @@ def test_language_detection_over_95pct_on_gold() -> None:
         if detect_language(r["customer_turns"][0], city=r["city"]) == r["language"]
     )
     assert hits / len(non_empty) >= 0.95
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Stop texting me",
+        "stop sending me these messages",
+        "please stop messages",
+        "don’t message me",
+        "dont send me any more messages",
+        "remove my number",
+        "message mat karo",
+        "msg mat bhejo yaar",
+        "मैसेज मत भेजो",
+        "मैसेज बंद करो",
+        "மெசேஜ் அனுப்பாதீர்கள்",
+        "செய்தி அனுப்ப வேண்டாம்",
+    ],
+)
+def test_opt_out_phrasings(text: str) -> None:
+    assert parse(text).intent == "opt_out"
+
+
+@pytest.mark.parametrize(
+    ("text", "intent"),
+    [
+        ("stop wasting my time, useless people", "abusive"),
+        ("don't call me, just come tomorrow morning", "reattempt"),
+        ("why not cancel it", "rto_not_wanted"),
+        ("I don't want it, return it", "rto_not_wanted"),
+        ("cancel karo, nahi chahiye", "rto_not_wanted"),
+        ("no cash, not tomorrow, send upi link", "prepaid"),
+        ("don't cancel it", "confirm_no"),
+        ("yes, not tomorrow", "confirm_no"),
+        ("order cancel mat karo", "confirm_no"),
+        ("कल नहीं", "confirm_no"),
+        ("நாளை வேண்டாம்", "confirm_no"),
+    ],
+)
+def test_similar_phrases_keep_their_meaning(text: str, intent: str) -> None:
+    assert parse(text).intent == intent
+
+
+@pytest.mark.parametrize(
+    ("text", "day_offset", "weekday", "slot"),
+    [
+        ("not tomorrow, wednesday morning", None, "wed", "morning"),
+        ("I can't come today, tomorrow evening", 1, None, "evening"),
+        ("I won't be home tomorrow morning, friday evening", None, "fri", "evening"),
+        ("don't cancel it, deliver tomorrow evening", 1, None, "evening"),
+        ("why not tomorrow morning?", 1, None, "morning"),
+        ("I was not home, tomorrow morning is fine", 1, None, "morning"),
+        ("kal nahi, budhwar shaam", None, "wed", "evening"),
+        ("kal ghar pe nahi tha, parso subah aana", 2, None, "morning"),
+        ("कल नहीं, परसों शाम", 2, None, "evening"),
+        ("நாளை வேண்டாம், புதன் காலை", None, "wed", "morning"),
+    ],
+)
+def test_refused_day_is_not_booked(
+    text: str, day_offset: int | None, weekday: str | None, slot: str
+) -> None:
+    res = parse(text)
+    assert res.intent == "reattempt"
+    assert (res.day_offset, res.weekday, res.slot) == (day_offset, weekday, slot)

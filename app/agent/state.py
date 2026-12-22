@@ -45,7 +45,7 @@ ALLOWED_TRANSITIONS: dict[str, set[str]] = {
     "resolved": {"opted_out"},
     "desk": {"awaiting_reply", "resolved", "opted_out", "closed"},
     "opted_out": set(),
-    "closed": {"opted_out"},
+    "closed": {"desk", "opted_out"},
 }
 
 PincodeChecker = Callable[[str], dict[str, Any]]
@@ -279,7 +279,15 @@ def handle_turn(
         return _opt_out(conv, now, enqueue_fn)
 
     if conv.state == "closed":
-        return []
+        if parsed.intent == "abusive":
+            return []
+        # A customer who comes back after an angry message still has a parcel: give them a person.
+        conv.customer_turns.append(text)
+        conv.state = "desk"
+        conv.outcome = "needs a person"
+        reply = render_safe(conv.language, "handoff_desk", **_base_fmt(conv))
+        conv.bot_messages.append(reply)
+        return [reply]
 
     if conv.state == "resolved":
         msg = render_safe(
@@ -385,6 +393,13 @@ def handle_turn(
                 reply = _execute_action(conv, pending, enqueue_fn)
                 conv.bot_messages.append(reply)
                 return [reply]
+            if isinstance(decision, Ask) and conv.pending_action["type"] == "reattempt":
+                # The slot ran out while we waited for the yes: say so and ask for another.
+                conv.pending_action = None
+                conv.state = "awaiting_reply"
+                reply = render_safe(conv.language, decision.question_key, **fmt)
+                conv.bot_messages.append(reply)
+                return [reply]
         if intent == "confirm_no":
             conv.pending_action = None
             conv.state = "awaiting_reply"
@@ -484,6 +499,9 @@ def handle_turn(
                     **fmt,
                 )
             else:
+                # A later "yes" answers this question, not the booking offered before it.
+                conv.pending_action = None
+                conv.state = "awaiting_reply"
                 reply = render_safe(conv.language, decision.question_key, **fmt)
             conv.bot_messages.append(reply)
             return [reply]

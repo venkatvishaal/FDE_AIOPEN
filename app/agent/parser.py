@@ -47,10 +47,18 @@ _STOP_WHOLE_RE = re.compile(
     re.IGNORECASE,
 )
 _OPT_OUT_PHRASE_RE = re.compile(
-    r"(?:^\s*stop\s+(?:bhejna|messages?|messaging|sms|whatsapp)\b.*\b(?:band|stop)\b|"
-    r"\b(?:bhejna band karo|message(?:s)? band karo|unsubscribe|opt[\s-]?out|"
-    r"do not message|don't message|stop messaging)\b|"
-    r"मैसेज\s*बंद\s*करो|संदेश\s*बंद\s*करो|செய்திகளை\s*நிறுத்து)",
+    r"(?:^\s*stop\s+bhejna\b.*\b(?:band|stop)\b|"
+    r"\b(?:bhejna band karo|unsubscribe|opt[\s-]?out|do not message|don't message|"
+    r"(?:do not|don't)\s+(?:text|sms|contact)\s+(?:me|us)|"
+    r"stop\s+(?:messaging|texting|contacting|calling)|"
+    r"(?:stop|do not send|don't send)\s+(?:(?:sending|me|us|these|this|the|any|all|your|more)\s+)*"
+    r"(?:messages?|msgs?|sms|texts?|whatsapp)|"
+    r"(?:remove|delete)\s+(?:my|this)\s+(?:phone\s+|mobile\s+)?(?:number|no)|"
+    r"(?:message|msg|sms)s?\s+(?:mat|na|nahi|nahin|band)\s+"
+    r"(?:karo|karna|karein|kijiye|bhejo|bhejna|bhejiye))\b|"
+    r"(?:मैसेज|मेसेज|संदेश)\s*(?:मत|ना|न|नहीं|बंद)\s*"
+    r"(?:भेजो|भेजें|भेजिए|भेजना|करो|करें|कीजिए|करना)|"
+    r"(?:செய்தி|மெசேஜ்?)(?:கள்|களை|ஐ)?\s*(?:நிறுத்து|அனுப்ப(?:ாதீர்கள்|ாதீங்க|\s*வேண்டாம்)))",
     re.IGNORECASE,
 )
 
@@ -161,6 +169,42 @@ _CONFIRM_NO_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Negated phrases are cut out before days and returns are read: "not tomorrow" is not tomorrow.
+_DAY_EN = (
+    r"(?:day after tomorrow|tomorrow|today|morning|afternoon|evening|"
+    r"(?:mon|tues|wednes|thurs|fri|satur|sun)day)"
+)
+_SLOT_HL = r"(?:subah|subha|dopahar|dopehar|shaam|sham|morning|afternoon|evening)"
+_DAY_HL = (
+    r"(?:aaj|kal|parso|parson|today|tomorrow|somwar|somvaar|mangalwar|budhwar|guruwar|"
+    rf"shukrawar|shaniwar|{_SLOT_HL})"
+)
+_SLOT_HI = r"(?:सुबह|दोपहर|शाम)"
+_DAY_HI = rf"(?:आज|कल|परसों|सोमवार|मंगलवार|बुधवार|गुरुवार|शुक्रवार|शनिवार|{_SLOT_HI})"
+_SLOT_TA = r"(?:காலை|மதியம்|மாலை)"
+_DAY_TA = (
+    r"(?:நாளை\s*மறுநாள்|நாளை|இன்று|திங்கள்|செவ்வாய்|புதன்|வியாழன்|வெள்ளி|சனி|"
+    rf"{_SLOT_TA})"
+)
+_NEGATED_RE = re.compile(
+    r"(?<!why )(?:\b(?:not|never)|n't)\s+(?:want\s+to\s+)?(?:cancel|return)\b"
+    r"(?:\s+or\s+(?:cancel|return)\b)?(?:\s+(?:it|this|(?:the|my)\s+order|order)\b)?|"
+    r"(?<!why )\bnot\s+(?:(?:on|for|in\s+the)\s+)?"
+    rf"{_DAY_EN}\b(?:\s+{_DAY_EN}\b)?|"
+    r"(?:\b(?:do|can|will|am|is)\s*not|n't|'m\s+not)\s+"
+    r"(?:(?:be|come|deliver|do|make|receive|take|it|at|home|available|free|possible|on|for|in|the)"
+    rf"\s+)*{_DAY_EN}\b(?:\s+{_DAY_EN}\b)?|"
+    r"\b(?:cancel|return|wapas)\s+(?:mat|nahi|nahin)\b(?!\s+chahiye)|\bmat\s+cancel\b|"
+    rf"\b{_DAY_HL}(?:\s+{_SLOT_HL})?"
+    r"(?:\s+(?:ko|main|mai|hum|ghar|pe|par|mein|me|available|free))*\s+(?:nahi|nahin|mat)\b|"
+    r"(?:रद्द|कैंसल|वापस)\s*(?:मत|नहीं)|"
+    rf"{_DAY_HI}(?:\s*{_SLOT_HI})?(?:\s*(?:को|मैं|हम|घर|पर|पे))*\s*(?:नहीं|मत)|"
+    r"ரத்து\s*(?:செய்ய\s*வேண்டாம்|செய்யாதீர்கள்|வேண்டாம்)|திருப்பி\s*அனுப்ப\s*வேண்டாம்|"
+    rf"{_DAY_TA}(?:க்?கிழமை)?(?:\s*{_SLOT_TA})?\s*(?:வீட்டில்\s*)?"
+    r"(?:வர\s*வேண்டாம்|வேண்டாம்|இல்லை|முடியாது|வராதீர்கள்)",
+    re.IGNORECASE,
+)
+
 
 def pick_language(preferred_language: str | None, city: str | None) -> Language:
     """Backward-compatible wrapper around detect_language."""
@@ -208,7 +252,8 @@ def _extract_day_weekday_slot(
 def parse(text: str, lang: str = "en") -> ParseResult:
     """Pure fast-path parser returning a structured ParseResult across 4 languages."""
     _ = lang
-    cleaned = (text or "").strip()
+    cleaned = (text or "").strip().replace("’", "'")
+    cleaned = re.sub(r"\b(do|did|ca|wo)nt\b", r"\1n't", cleaned, flags=re.IGNORECASE)
     if not cleaned:
         return ParseResult(intent="unclear", confidence=0.0)
 
@@ -236,6 +281,9 @@ def parse(text: str, lang: str = "en") -> ParseResult:
     parsed_addr = parse_address(cleaned)
     if parsed_addr is not None or _ADDRESS_HINT_RE.search(cleaned):
         return ParseResult(intent="address_update", confidence=0.95)
+
+    # "not tomorrow, Wednesday morning": drop what was refused, read what is left
+    cleaned, negated = _NEGATED_RE.subn(" ", cleaned)
 
     # 7. RTO (check not_ordered before not_wanted)
     if _RTO_NOT_ORDERED_RE.search(cleaned):
@@ -267,7 +315,7 @@ def parse(text: str, lang: str = "en") -> ParseResult:
         )
 
     # 10. Confirm yes / no (short replies)
-    if is_confirm_no(cleaned):
+    if negated or is_confirm_no(cleaned):
         return ParseResult(intent="confirm_no", confidence=0.9)
     if is_confirm_yes(cleaned):
         return ParseResult(intent="confirm_yes", confidence=0.9)

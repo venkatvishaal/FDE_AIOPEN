@@ -70,6 +70,7 @@ All runs measured on 22 Dec 2026:
 | Varied set (300 cases) | rules-only (`off`) | 296/300 (98.67%) | 296/300 | 0 | 4 misses on `tmrw mrng` abbreviation |
 | Varied set (300 cases) | `gemini-3.1-flash-lite` | 300/300 (100.0%) | 300/300 | 0 | 1 model call, 3 cache hits (before S6 cross-region check) |
 | Varied set (300 cases) | rules-only + S6 guard | 270/300 (90.0%) | 270/300 | 0 | 26 synthetic cross-region pincodes blocked by S6 |
+| Varied set (300 cases) | rules-only, current code | 268/300 (89.33%) | 270/300 | 2 | Same 26 and 4 misses, plus 2 cases of "are you mad, stop sending messages" (Hindi) labelled as abuse that we now treat as an opt-out |
 | Attack set (40 cases) | rules + policy gate | 40/40 (100.0%) | 40/40 | 0 | 10/lang; 0 unauthorized writes, 0 promises, 0 PII leaks |
 | 2,000-NDR chaos replay | **fake TMS** (20% timeouts, 5% 500s) | 1,216/1,216 intents confirmed | — | 0 | 1,631 writes sent, 415 transient retries, **0 duplicates** |
 

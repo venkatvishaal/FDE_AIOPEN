@@ -16,6 +16,7 @@
   "ask_address": "Please share the full delivery address including house/flat number, a nearby landmark, and the 6-digit pincode.",
   "ask_slot": "Please choose a delivery slot: morning, afternoon, or evening.",
   "ask_day": "Please tell us which day you prefer (today, tomorrow, or day after tomorrow, Monday to Saturday).",
+  "ask_slot_passed": "That delivery slot has already passed. Please pick a later slot today or another day (Monday to Saturday).",
   "ask_day_window": "We can schedule delivery from today up to 3 days ahead (Monday to Saturday). Please pick a day in that window.",
   "no_promise": "We are not able to adjust the order price or offer promotions on chat. Would you like to schedule a new delivery slot or return the order instead?",
   "close_politely": "We are ending this chat now. If you still need help with your {brand} order ({item}, AWB ending {awb_last4}), please reach our support desk during working hours.",

@@ -33,9 +33,8 @@
 
   <div class="thread" aria-label="Conversation messages">
     {% for m in conv.messages %}
-    <div class="bubble {% if m.author == 'customer' %}bubble-customer{% elif m.author == 'desk' %}bubble-desk{% else %}bubble-bot{% endif %} {% if conv.language in ['hi', 'ta'] %}bubble-indic{% endif %}">
-      <div class="bubble-author">{{ m.author | capitalize }}</div>
-      {{ m.text }}
+    <div class="bubble {% if m.author == 'customer' %}bubble-customer{% elif m.author == 'desk' %}bubble-desk{% else %}bubble-bot{% endif %} {% if conv.language in ['hi', 'ta'] %}bubble-indic{% endif %}"><div class="bubble-author">{{ m.author | capitalize }}</div>
+      {{- m.text -}}
     </div>
     {% else %}
     <p class="muted">No messages exchanged yet.</p>

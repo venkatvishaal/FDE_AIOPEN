@@ -3,14 +3,15 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Literal
 
 from app.agent.dates import SundayConflict, resolve
 from app.policy.hijack import check_address_change
 from app.policy.promises import find_promise
 
-VALID_SLOTS = {"morning", "afternoon", "evening"}
+# IST hour each slot ends. shortcut: assumed hours, the brief gives none; replace with Dellivery's.
+SLOT_END_HOUR = {"morning": 12, "afternoon": 16, "evening": 20}
 PINCODE_6_RE = re.compile(r"^\d{6}$")
 
 
@@ -41,6 +42,12 @@ class Handoff:
 
 
 GateDecision = Allow | Ask | Refuse | Handoff
+
+
+def _book(target: date, slot: str, now: datetime) -> GateDecision:
+    if target == now.date() and now.hour >= SLOT_END_HOUR[slot]:
+        return Ask("ask_slot_passed")
+    return Allow({"type": "reattempt", "date": target.isoformat(), "slot": slot})
 
 
 def decide(
@@ -84,7 +91,7 @@ def decide(
 
     if action_type == "reattempt":
         slot = proposal.get("slot")
-        if slot not in VALID_SLOTS:
+        if slot not in SLOT_END_HOUR:
             return Ask("ask_slot")
 
         raw_date = proposal.get("date")
@@ -92,10 +99,8 @@ def decide(
         weekday = proposal.get("weekday")
 
         if raw_date:
-            from datetime import date as _date
-
             try:
-                target = _date.fromisoformat(str(raw_date))
+                target = date.fromisoformat(str(raw_date))
             except ValueError:
                 return Ask("ask_day")
             today = now.date()
@@ -107,7 +112,7 @@ def decide(
 
                 monday = target + timedelta(days=1)
                 return Ask("sunday_offer", {"next_date": monday.isoformat(), "slot": slot})
-            return Allow({"type": "reattempt", "date": target.isoformat(), "slot": slot})
+            return _book(target, slot, now)
 
         if day_offset is None and weekday is None:
             return Ask("ask_day")
@@ -122,7 +127,7 @@ def decide(
                 "sunday_offer",
                 {"next_date": resolved.next_allowed.isoformat(), "slot": slot},
             )
-        return Allow({"type": "reattempt", "date": resolved.isoformat(), "slot": slot})
+        return _book(resolved, slot, now)
 
     if action_type == "address_update":
         line1 = (proposal.get("line1") or "").strip()

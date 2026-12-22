@@ -13,7 +13,7 @@
       <div class="kpi-tile"><span class="kpi-val" style="color:var(--rescued);">{{ metrics.rescued }}</span><span class="kpi-label">Rescued</span></div>
       <div class="kpi-tile"><span class="kpi-val" style="color:var(--returned);">{{ metrics.desk_queue }}</span><span class="kpi-label">Desk</span></div>
       <div class="kpi-tile"><span class="kpi-val">{{ metrics.opted_out }}</span><span class="kpi-label">Opted out</span></div>
-      <div class="kpi-tile"><span class="kpi-val">Rs {{ metrics.cost_per_rescue_inr_est }}</span><span class="kpi-label">Est./rescue</span></div>
+      <div class="kpi-tile"><span class="kpi-val">Rs {{ metrics.cost_per_rescue_inr_est }}</span><span class="kpi-label" title="{{ metrics.cost_note }}">Est./rescue (samples)</span></div>
       <div class="kpi-tile"><span class="kpi-val">{{ metrics.llm_calls_today }}</span><span class="kpi-label">Model calls</span></div>
       {% else %}
       <span class="meta">Metrics unavailable</span>
