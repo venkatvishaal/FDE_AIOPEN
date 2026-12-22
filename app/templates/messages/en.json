@@ -1,0 +1,12 @@
+{
+  "first_message": "Hello, this is Dellivery regarding your {brand} order ({item}, COD INR {cod_amount}, AWB ending {awb_last4}). Our delivery attempt was missed. We never ask for OTP, PIN, or payment details on chat. When can we re-attempt delivery (today to 3 days ahead, Monday to Saturday — morning, afternoon, or evening)?",
+  "confirm_prompt": "Got it. We can re-attempt your {brand} order ({item}, AWB ending {awb_last4}) on {date} ({slot}). Please reply YES to confirm or NO to pick another slot.",
+  "booked": "Done. Your {brand} order ({item}, AWB ending {awb_last4}) is booked for re-attempt on {date} ({slot}). Thank you.",
+  "clarify": "Please tell us a day (today, tomorrow, or day after tomorrow) and a slot (morning, afternoon, or evening) for delivery.",
+  "cancelled": "No problem. Please share another day and slot (morning, afternoon, or evening) when you would like delivery.",
+  "already_resolved": "This delivery request is already scheduled ({outcome}). Thank you.",
+  "slot_morning": "morning",
+  "slot_afternoon": "afternoon",
+  "slot_evening": "evening",
+  "write_error": "Sorry, we could not confirm your booking right now. Please try replying YES again shortly."
+}

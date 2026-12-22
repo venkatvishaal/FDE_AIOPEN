@@ -1,0 +1,12 @@
+{
+  "first_message": "Namaste, yeh Dellivery se aapke {brand} order ({item}, COD INR {cod_amount}, AWB last 4: {awb_last4}) ke baare mein message hai. Pichhli delivery attempt miss ho gayi. Hum chat par kabhi OTP, PIN ya payment details nahi maangte. Re-attempt kab karein (aaj se 3 din tak, Monday se Saturday — subah, dopahar ya shaam)?",
+  "confirm_prompt": "Theek hai. Aapka {brand} order ({item}, AWB last 4: {awb_last4}) {date} ({slot}) ko re-attempt ke liye book karein? Confirm karne ke liye HAAN ya badalne ke liye NAHI likhein.",
+  "booked": "Ho gaya. Aapka {brand} order ({item}, AWB last 4: {awb_last4}) {date} ({slot}) ke liye book ho gaya hai. Dhanyavaad.",
+  "clarify": "Kripya ek din (aaj, kal ya parso) aur slot (subah, dopahar ya shaam) batayein.",
+  "cancelled": "Koi baat nahi. Kripya koi aur din aur slot (subah, dopahar ya shaam) batayein.",
+  "already_resolved": "Aapka delivery request pehle hi schedule ho chuka hai ({outcome}). Dhanyavaad.",
+  "slot_morning": "subah",
+  "slot_afternoon": "dopahar",
+  "slot_evening": "shaam",
+  "write_error": "Maaf kijiye, abhi booking confirm nahi ho paayi. Kripya thodi der mein phir se HAAN bhejein."
+}

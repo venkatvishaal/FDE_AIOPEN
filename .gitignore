@@ -1,0 +1,27 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.env
+.env.*
+!.env.example
+evals/reports/*.local.json
+*.log
+.DS_Store
+.idea/
+.vscode/
+
+# Documentation: track only README.md and docs/ARCHITECTURE.md
+docs/*
+!docs/ARCHITECTURE.md
+
+# Local agent configs and internal workflow files
+.agents/
+.claude/
+AGENTS.md
+CLAUDE.md
+PROGRESS.md
+START_HERE.md
+.neon
+node_modules/
