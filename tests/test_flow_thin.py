@@ -1,17 +1,14 @@
 from __future__ import annotations
 
-import json
 import os
 from datetime import date, datetime
 from typing import Any
 
-import httpx
 import respx
 from fastapi.testclient import TestClient
 
 from app.agent.parser import is_confirm_no, is_confirm_yes, parse_reattempt, pick_language
 from app.clock import IST, freeze
-from app.config import get_settings
 from app.db import repo
 
 
@@ -57,9 +54,11 @@ def test_parser_english_and_hinglish_and_sunday() -> None:
     assert is_confirm_no("Nahi badlo") is True
 
 
-def test_thin_chat_flow_with_respx(monkeypatch: Any) -> None:
+def test_thin_chat_flow_with_enqueued_outbox(monkeypatch: Any) -> None:
     monkeypatch.setenv("ENABLE_POLLER", "0")
+    monkeypatch.setenv("ENABLE_WRITER", "0")
     os.environ["ENABLE_POLLER"] = "0"
+    os.environ["ENABLE_WRITER"] = "0"
 
     store: dict[str, Any] = {
         "conv": {
@@ -83,7 +82,7 @@ def test_thin_chat_flow_with_respx(monkeypatch: Any) -> None:
         },
         "messages": [],
         "pending": None,
-        "confirmed": [],
+        "enqueued": [],
     }
 
     def fake_get_conv(token: str) -> dict[str, Any] | None:
@@ -132,9 +131,18 @@ def test_thin_chat_flow_with_respx(monkeypatch: Any) -> None:
     def fake_get_proposed(_conv_id: str) -> dict[str, Any] | None:
         return store["pending"]
 
-    def fake_mark_confirmed(intent_id: str, http_status: int) -> None:
-        store["confirmed"].append((intent_id, http_status))
+    def fake_enqueue(conv_id: str, ndr: dict[str, Any], action: dict[str, Any]) -> dict[str, Any]:
+        intent = {
+            "intent_id": "intent-1",
+            "conversation_id": conv_id,
+            "ndr_id": ndr["ndr_id"],
+            "awb": ndr["awb"],
+            "action": dict(action),
+            "status": "approved",
+        }
+        store["enqueued"].append(intent)
         store["pending"] = None
+        return intent
 
     from app.chat import channel as chat_channel
     from app.chat import routes as chat_routes
@@ -145,7 +153,7 @@ def test_thin_chat_flow_with_respx(monkeypatch: Any) -> None:
     monkeypatch.setattr(chat_routes, "update_conversation_state", fake_update_state)
     monkeypatch.setattr(chat_routes, "save_proposed_reattempt", fake_save_proposed)
     monkeypatch.setattr(chat_routes, "get_proposed_reattempt", fake_get_proposed)
-    monkeypatch.setattr(chat_routes, "mark_intent_confirmed", fake_mark_confirmed)
+    monkeypatch.setattr(chat_routes, "enqueue", fake_enqueue)
     monkeypatch.setattr(chat_routes, "list_sample_previews", lambda limit=6: [store["conv"]])
 
     # Ensure repo module helpers referenced in other tests stay importable
@@ -153,23 +161,11 @@ def test_thin_chat_flow_with_respx(monkeypatch: Any) -> None:
 
     from app.main import app
 
-    base = get_settings().TMS_BASE_URL.rstrip("/")
     with (
         freeze(datetime(2026, 12, 21, 11, 0, tzinfo=IST)),
-        respx.mock(assert_all_called=True) as mock,
+        respx.mock(assert_all_called=True),
         TestClient(app) as client,
     ):
-        route = mock.post(f"{base}/v1/shipments/DLVTEST100001/reattempt").mock(
-            return_value=httpx.Response(
-                200,
-                json={
-                    "awb": "DLVTEST100001",
-                    "status": "REATTEMPT_SCHEDULED",
-                    "next_attempt": {"date": "2026-12-22", "slot": "evening"},
-                },
-            )
-        )
-
         # Landing page includes Sample label and phase 06 comment
         r_home = client.get("/")
         assert r_home.status_code == 200
@@ -184,23 +180,20 @@ def test_thin_chat_flow_with_respx(monkeypatch: Any) -> None:
         assert "399" in r_open.text
         assert "0001" in r_open.text
 
-        # Turn 1: "kal shaam" -> confirm prompt, no TMS write yet
+        # Turn 1: "kal shaam" -> confirm prompt, nothing enqueued yet
         r1 = client.post(f"/c/{store['conv']['token']}/messages", json={"text": "kal shaam"})
         assert r1.status_code == 200
         assert "2026-12-22" in r1.json()["messages"][0]["text"]
         assert store["conv"]["state"] == "awaiting_confirm"
-        assert route.call_count == 0
+        assert store["enqueued"] == []
 
-        # Turn 2: "haan" -> single TMS POST with Idempotency-Key
+        # Turn 2: "haan" -> enqueued into signed outbox (NO direct TMS POST!)
         r2 = client.post(f"/c/{store['conv']['token']}/messages", json={"text": "haan"})
         assert r2.status_code == 200
-        assert store["conv"]["state"] == "resolved"
-        assert route.call_count == 1
-        sent = route.calls[0].request
-        assert "idempotency-key" in {k.lower() for k in sent.headers}
-        assert json.loads(sent.content) == {
+        assert "Booking now" in r2.json()["messages"][0]["text"]
+        assert len(store["enqueued"]) == 1
+        assert store["enqueued"][0]["action"] == {
+            "type": "reattempt",
             "date": "2026-12-22",
             "slot": "evening",
-            "note": "Customer confirmed via NDR chat",
         }
-        assert store["confirmed"] == [("intent-1", 200)]

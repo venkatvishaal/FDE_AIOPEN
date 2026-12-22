@@ -14,21 +14,26 @@ from pydantic import BaseModel
 from app.chat.routes import router as chat_router
 from app.config import get_settings
 from app.db.conn import check_db
+from app.outbox.writer import writer_loop
 from app.tms.poller import poll_loop
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     poller_task: asyncio.Task[None] | None = None
+    writer_task: asyncio.Task[None] | None = None
     if os.getenv("ENABLE_POLLER", "1") != "0":
         poller_task = asyncio.create_task(poll_loop(interval_seconds=60))
+    if os.getenv("ENABLE_WRITER", "1") != "0":
+        writer_task = asyncio.create_task(writer_loop(interval_seconds=2.0))
     try:
         yield
     finally:
-        if poller_task is not None:
-            poller_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await poller_task
+        for task in (writer_task, poller_task):
+            if task is not None:
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
 
 
 app = FastAPI(title="Dellivery NDR rescue desk", lifespan=lifespan)

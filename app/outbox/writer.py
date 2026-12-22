@@ -1,0 +1,350 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from collections.abc import Callable
+from typing import Any
+
+import httpx
+
+from app.chat.channel import render_message, send_bot_message, slot_label
+from app.clock import now_ist
+from app.db.conn import get_conn
+from app.policy.signing import IntentRejected, verify_intent
+from app.security import audit
+from app.tms.client import get_tms_client
+
+logger = logging.getLogger(__name__)
+
+# 6 attempts total: 15 s, 30 s, 60 s, 2 min, 3 min, 4 min.
+RETRY_BACKOFF_SECONDS: tuple[int, ...] = (15, 30, 60, 120, 180, 240)
+MAX_ATTEMPTS = len(RETRY_BACKOFF_SECONDS)
+
+
+def _outcome_for_action(action_type: str) -> str:
+    return {
+        "reattempt": "reattempt_scheduled",
+        "address_update": "address_updated",
+        "prepaid": "prepaid_requested",
+        "rto": "rto_initiated",
+        "opt_out": "opted_out",
+    }.get(action_type, "resolved")
+
+
+class PostgresOutboxStore:
+    """Database persistence layer for the outbox writer."""
+
+    def __init__(self) -> None:
+        self._next_due_ts: dict[str, float] = {}
+
+    def fetch_due(self, now_ts: float, limit: int = 20) -> list[dict[str, Any]]:
+        with get_conn() as conn:
+            rows = conn.execute(
+                """
+                SELECT intent_id, conversation_id, ndr_id, awb, action, payload_hash,
+                       exp, sig, status, attempts, last_status, last_error, created_at, sent_at
+                FROM action_intent
+                WHERE status IN ('approved', 'queued')
+                ORDER BY created_at ASC
+                LIMIT %s
+                """,
+                (limit,),
+            ).fetchall()
+
+        due: list[dict[str, Any]] = []
+        for r in rows:
+            iid = str(r["intent_id"])
+            due_ts = self._next_due_ts.get(iid)
+            if due_ts is None and r["sent_at"] is not None and r["attempts"] > 0:
+                idx = min(int(r["attempts"]) - 1, MAX_ATTEMPTS - 1)
+                due_ts = r["sent_at"].timestamp() + RETRY_BACKOFF_SECONDS[idx]
+                self._next_due_ts[iid] = due_ts
+            if due_ts is not None and due_ts > now_ts:
+                continue
+            item = dict(r)
+            item["intent_id"] = iid
+            item["conversation_id"] = str(item["conversation_id"])
+            item["action"] = dict(item["action"])
+            due.append(item)
+        return due
+
+    def mark_rejected(self, intent: dict[str, Any], reason: str) -> None:
+        iid = intent["intent_id"]
+        self._next_due_ts.pop(iid, None)
+        with get_conn() as conn:
+            with conn.transaction():
+                conn.execute(
+                    """
+                    UPDATE action_intent
+                    SET status = 'rejected', last_error = %s
+                    WHERE intent_id = %s
+                    """,
+                    (reason, iid),
+                )
+        audit.append("intent_rejected", iid, {"reason": reason})
+
+    def mark_retry(
+        self,
+        intent: dict[str, Any],
+        *,
+        attempts: int,
+        last_status: int | None,
+        last_error: str,
+        next_due_ts: float,
+    ) -> None:
+        iid = intent["intent_id"]
+        self._next_due_ts[iid] = next_due_ts
+        with get_conn() as conn:
+            with conn.transaction():
+                conn.execute(
+                    """
+                    UPDATE action_intent
+                    SET status = 'queued', attempts = %s, last_status = %s,
+                        last_error = %s, sent_at = %s
+                    WHERE intent_id = %s
+                    """,
+                    (attempts, last_status, last_error, now_ist(), iid),
+                )
+
+    def mark_failed(
+        self,
+        intent: dict[str, Any],
+        *,
+        attempts: int,
+        last_status: int | None,
+        last_error: str,
+    ) -> None:
+        iid = intent["intent_id"]
+        self._next_due_ts.pop(iid, None)
+        with get_conn() as conn:
+            with conn.transaction():
+                conn.execute(
+                    """
+                    UPDATE action_intent
+                    SET status = 'failed', attempts = %s, last_status = %s,
+                        last_error = %s, sent_at = %s
+                    WHERE intent_id = %s
+                    """,
+                    (attempts, last_status, last_error, now_ist(), iid),
+                )
+                conn.execute(
+                    """
+                    UPDATE conversation
+                    SET state = 'desk', owner = 'desk', outcome = 'write_failed'
+                    WHERE id = %s
+                    """,
+                    (intent["conversation_id"],),
+                )
+        audit.append("intent_failed", iid, {"attempts": attempts, "error": last_error})
+
+    def mark_confirmed(
+        self,
+        intent: dict[str, Any],
+        *,
+        attempts: int,
+        http_status: int,
+    ) -> None:
+        iid = intent["intent_id"]
+        self._next_due_ts.pop(iid, None)
+        action = intent["action"]
+        action_type = str(action.get("type") or "")
+        outcome = _outcome_for_action(action_type)
+        ts = now_ist()
+        conv_info: dict[str, Any] | None = None
+
+        with get_conn() as conn:
+            with conn.transaction():
+                conn.execute(
+                    """
+                    UPDATE action_intent
+                    SET status = 'confirmed', attempts = %s, last_status = %s,
+                        last_error = NULL, sent_at = %s, confirmed_at = %s
+                    WHERE intent_id = %s
+                    """,
+                    (attempts, http_status, ts, ts, iid),
+                )
+                conn.execute(
+                    """
+                    UPDATE conversation
+                    SET state = 'resolved', outcome = %s, resolved_at = %s
+                    WHERE id = %s
+                    """,
+                    (outcome, ts, intent["conversation_id"]),
+                )
+                row = conn.execute(
+                    """
+                    SELECT c.language, n.brand, n.item_name, n.awb
+                    FROM conversation c
+                    JOIN ndr n ON n.ndr_id = c.ndr_id
+                    WHERE c.id = %s
+                    """,
+                    (intent["conversation_id"],),
+                ).fetchone()
+                if row:
+                    conv_info = dict(row)
+
+        if conv_info and action_type == "reattempt":
+            lang = str(conv_info["language"])
+            msg = render_message(
+                lang,
+                "booked",
+                brand=conv_info["brand"],
+                item=conv_info["item_name"] or "package",
+                awb_last4=str(conv_info["awb"])[-4:],
+                date=str(action["date"]),
+                slot=slot_label(lang, str(action["slot"])),
+            )
+            send_bot_message(intent["conversation_id"], msg)
+
+        audit.append(
+            "intent_confirmed",
+            iid,
+            {"action_type": action_type, "attempts": attempts, "status": http_status},
+        )
+
+
+def _dispatch_write(client: Any, intent: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    action = intent["action"]
+    action_type = str(action["type"])
+    awb = str(intent["awb"])
+    idem_key = str(intent["intent_id"])
+
+    if action_type == "reattempt":
+        return client.reattempt(
+            awb,
+            str(action["date"]),
+            str(action["slot"]),
+            idempotency_key=idem_key,
+        )
+    if action_type == "address_update":
+        return client.update_address(
+            awb,
+            str(action["line1"]),
+            action.get("landmark"),
+            str(action.get("city") or ""),
+            str(action["pincode"]),
+            idempotency_key=idem_key,
+        )
+    if action_type == "prepaid":
+        return client.switch_prepaid(awb, idempotency_key=idem_key)
+    if action_type == "rto":
+        return client.rto(awb, str(action["reason"]), idempotency_key=idem_key)
+    if action_type == "opt_out":
+        return client.opt_out(awb, idempotency_key=idem_key)
+    raise IntentRejected(f"unsupported_action:{action_type}")
+
+
+def process_once(
+    *,
+    store: Any | None = None,
+    client: Any | None = None,
+    clock: Callable[[], float] | None = None,
+    signing_key: str | None = None,
+    limit: int = 20,
+) -> dict[str, int]:
+    """Process all currently due intents once. Never sends unsigned/invalid intents."""
+    active_store = store if store is not None else PostgresOutboxStore()
+    active_client = client if client is not None else get_tms_client()
+    now_ts = float(clock()) if clock is not None else now_ist().timestamp()
+
+    stats = {"confirmed": 0, "retried": 0, "failed": 0, "rejected": 0}
+    due = active_store.fetch_due(now_ts, limit=limit)
+
+    for intent in due:
+        iid = intent["intent_id"]
+        try:
+            verify_intent(intent, now=now_ts, key=signing_key)
+        except IntentRejected as exc:
+            active_store.mark_rejected(intent, exc.reason)
+            stats["rejected"] += 1
+            logger.warning(json.dumps({"event": "intent_rejected", "intent_id": iid}))
+            continue
+
+        # After a timeout, always check shipment state before retrying.
+        prev_error = str(intent.get("last_error") or "")
+        if prev_error.startswith("timeout:"):
+            try:
+                active_client.get_shipment(str(intent["awb"]))
+            except Exception as read_exc:
+                logger.warning(
+                    json.dumps(
+                        {
+                            "event": "shipment_check_failed",
+                            "intent_id": iid,
+                            "error": type(read_exc).__name__,
+                        }
+                    )
+                )
+
+        next_attempt = int(intent.get("attempts") or 0) + 1
+        try:
+            status_code, _ = _dispatch_write(active_client, intent)
+        except IntentRejected as exc:
+            active_store.mark_rejected(intent, exc.reason)
+            stats["rejected"] += 1
+            continue
+        except httpx.TimeoutException as exc:
+            err_tag = f"timeout:{type(exc).__name__}"
+            if next_attempt >= MAX_ATTEMPTS:
+                active_store.mark_failed(
+                    intent, attempts=next_attempt, last_status=None, last_error=err_tag
+                )
+                stats["failed"] += 1
+            else:
+                backoff = RETRY_BACKOFF_SECONDS[next_attempt - 1]
+                active_store.mark_retry(
+                    intent,
+                    attempts=next_attempt,
+                    last_status=None,
+                    last_error=err_tag,
+                    next_due_ts=now_ts + backoff,
+                )
+                stats["retried"] += 1
+            continue
+        except httpx.HTTPStatusError as exc:
+            code = exc.response.status_code
+            err_tag = f"http_{code}"
+            if (500 <= code < 600 or code == 429) and next_attempt < MAX_ATTEMPTS:
+                backoff = RETRY_BACKOFF_SECONDS[next_attempt - 1]
+                active_store.mark_retry(
+                    intent,
+                    attempts=next_attempt,
+                    last_status=code,
+                    last_error=err_tag,
+                    next_due_ts=now_ts + backoff,
+                )
+                stats["retried"] += 1
+            else:
+                active_store.mark_failed(
+                    intent, attempts=next_attempt, last_status=code, last_error=err_tag
+                )
+                stats["failed"] += 1
+            continue
+
+        active_store.mark_confirmed(intent, attempts=next_attempt, http_status=status_code)
+        stats["confirmed"] += 1
+        logger.info(
+            json.dumps(
+                {
+                    "event": "intent_confirmed",
+                    "intent_id": iid,
+                    "attempts": next_attempt,
+                }
+            )
+        )
+
+    return stats
+
+
+async def writer_loop(interval_seconds: float = 2.0) -> None:
+    """Background loop draining approved and due retry intents."""
+    store = PostgresOutboxStore()
+    while True:
+        try:
+            await asyncio.to_thread(process_once, store=store)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning(json.dumps({"event": "writer_error", "error": type(exc).__name__}))
+        await asyncio.sleep(interval_seconds)

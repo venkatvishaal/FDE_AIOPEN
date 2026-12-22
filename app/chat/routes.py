@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import logging
-import uuid
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request
@@ -25,11 +24,10 @@ from app.db.repo import (
     get_random_sample_token,
     list_messages,
     list_sample_previews,
-    mark_intent_confirmed,
     save_proposed_reattempt,
     update_conversation_state,
 )
-from app.tms.client import TMSClient
+from app.outbox.queue import enqueue
 
 logger = logging.getLogger(__name__)
 templates = Jinja2Templates(directory="app/templates")
@@ -159,56 +157,27 @@ def post_customer_message(token: str, body: MessageIn) -> MessagesResponse:
     if state == "awaiting_confirm":
         pending = get_proposed_reattempt(conv["id"])
         if pending and is_confirm_yes(text):
-            action = pending["action"]
+            action = dict(pending["action"])
             date_str = str(action["date"])
             slot = str(action["slot"])
-            idem_key = str(uuid.uuid4())
-            try:
-                # replaced in phase 02: direct TMS write replaced by signed outbox queue
-                status_code, _ = TMSClient().reattempt(
-                    conv["awb"],
-                    date_str,
-                    slot,
-                    idempotency_key=idem_key,
-                )
-            except Exception as exc:
-                logger.warning(
-                    json.dumps(
-                        {
-                            "event": "reattempt_write_error",
-                            "conversation_id": conv["id"],
-                            "ndr_id": conv["ndr_id"],
-                            "error": type(exc).__name__,
-                        }
-                    )
-                )
-                replies.append(send_bot_message(conv["id"], render_message(lang, "write_error")))
-                return MessagesResponse(messages=[_serialize_message(m) for m in replies])
-
-            mark_intent_confirmed(pending["intent_id"], status_code)
+            intent = enqueue(conv["id"], conv, action)
             update_conversation_state(
                 conv["id"],
-                transition("awaiting_confirm", "resolved"),
-                outcome="reattempt_scheduled",
-                resolved=True,
+                transition("awaiting_confirm", "awaiting_confirm"),
+                outcome="booking_queued",
             )
-            booked_text = render_message(
-                lang,
-                "booked",
-                brand=conv["brand"],
-                item=conv["item_name"] or "package",
-                awb_last4=conv["awb_last4"],
-                date=date_str,
-                slot=slot_label(lang, slot),
+            booking_text = (
+                f"Booking now for {date_str} ({slot_label(lang, slot)}). "
+                "Refresh shortly to confirm it is booked."
             )
-            replies.append(send_bot_message(conv["id"], booked_text))
+            replies.append(send_bot_message(conv["id"], booking_text))
             logger.info(
                 json.dumps(
                     {
-                        "event": "reattempt_booked",
+                        "event": "reattempt_enqueued",
                         "conversation_id": conv["id"],
                         "ndr_id": conv["ndr_id"],
-                        "intent_id": pending["intent_id"],
+                        "intent_id": intent["intent_id"],
                     }
                 )
             )
