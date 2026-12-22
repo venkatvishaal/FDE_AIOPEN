@@ -82,6 +82,14 @@ class PostgresOutboxStore:
                     """,
                     (reason, iid),
                 )
+                conn.execute(
+                    """
+                    UPDATE conversation
+                    SET state = 'desk', owner = 'desk', outcome = 'write_failed'
+                    WHERE id = %s
+                    """,
+                    (intent["conversation_id"],),
+                )
         audit.append("intent_rejected", iid, {"reason": reason})
 
     def mark_retry(
@@ -167,14 +175,22 @@ class PostgresOutboxStore:
                 conn.execute(
                     """
                     UPDATE conversation
-                    SET state = 'resolved', outcome = %s, resolved_at = %s
+                    SET state = CASE WHEN %s OR state = 'opted_out'
+                                     THEN 'opted_out' ELSE 'resolved' END,
+                        outcome = CASE WHEN state = 'opted_out' THEN outcome ELSE %s END,
+                        resolved_at = %s
                     WHERE id = %s
                     """,
-                    (outcome, ts, intent["conversation_id"]),
+                    (action_type == "opt_out", outcome, ts, intent["conversation_id"]),
                 )
                 row = conn.execute(
                     """
-                    SELECT c.language, n.brand, n.item_name, n.awb
+                    SELECT c.language, n.brand, n.item_name, n.awb,
+                           EXISTS (
+                               SELECT 1 FROM opt_out o
+                               JOIN pii_vault p ON p.phone_hash = o.phone_hash
+                               WHERE p.ndr_id = c.ndr_id
+                           ) AS is_opted_out
                     FROM conversation c
                     JOIN ndr n ON n.ndr_id = c.ndr_id
                     WHERE c.id = %s
@@ -184,7 +200,7 @@ class PostgresOutboxStore:
                 if row:
                     conv_info = dict(row)
 
-        if conv_info and action_type == "reattempt":
+        if conv_info and not conv_info["is_opted_out"] and action_type == "reattempt":
             lang = str(conv_info["language"])
             msg = render_message(
                 lang,

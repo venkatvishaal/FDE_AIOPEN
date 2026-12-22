@@ -42,10 +42,10 @@ ALLOWED_TRANSITIONS: dict[str, set[str]] = {
         "opted_out",
         "closed",
     },
-    "resolved": set(),
+    "resolved": {"opted_out"},
     "desk": {"awaiting_reply", "resolved", "opted_out", "closed"},
     "opted_out": set(),
-    "closed": set(),
+    "closed": {"opted_out"},
 }
 
 PincodeChecker = Callable[[str], dict[str, Any]]
@@ -147,7 +147,7 @@ def _execute_action(
         conv.outcome = "reattempt_scheduled"
         return render_safe(
             conv.language,
-            "booked",
+            "booking_queued",
             date=action["date"],
             slot=slot_label(conv.language, action["slot"]),
             **fmt,
@@ -170,6 +170,19 @@ def _execute_action(
         conv.outcome = "opted_out"
         return render_safe(conv.language, "opt_out_confirmed", **fmt)
     return render_safe(conv.language, "clarify", **fmt)
+
+
+def _opt_out(conv: AgentState, now: datetime, enqueue_fn: ActionEnqueuer | None) -> list[str]:
+    decision = decide(
+        {"state": conv.state, "opted_out": conv.opted_out},
+        {"type": "opt_out"},
+        now,
+    )
+    if not isinstance(decision, Allow):
+        return []
+    reply = _execute_action(conv, decision.action, enqueue_fn)
+    conv.bot_messages.append(reply)
+    return [reply]
 
 
 def _handle_address_proposal(
@@ -250,7 +263,22 @@ def handle_turn(
 ) -> list[str]:
     """Process one customer turn and return outbound bot replies."""
     # Hard STOP rule: never send another message after opt-out.
-    if conv.opted_out or conv.state in {"opted_out", "closed"}:
+    if conv.opted_out or conv.state == "opted_out":
+        return []
+
+    if not conv.preferred_language:
+        conv.language = detect_language(
+            text, preferred_language=conv.preferred_language, city=conv.city
+        )
+
+    # STOP wins in every other state, including resolved, closed and mid step-up.
+    parsed = parse(text, conv.language)
+    if parsed.intent == "opt_out":
+        conv.customer_turns.append(text)
+        conv.decided_by_rules += 1
+        return _opt_out(conv, now, enqueue_fn)
+
+    if conv.state == "closed":
         return []
 
     if conv.state == "resolved":
@@ -262,11 +290,6 @@ def handle_turn(
         )
         conv.bot_messages.append(msg)
         return [msg]
-
-    if not conv.preferred_language:
-        conv.language = detect_language(
-            text, preferred_language=conv.preferred_language, city=conv.city
-        )
 
     conv.customer_turns.append(text)
     checker: PincodeChecker = pincode_checker or (
@@ -308,7 +331,6 @@ def handle_turn(
         return [reply]
 
     # Fast-path deterministic parse first.
-    parsed = parse(text, conv.language)
     intent = parsed.intent
     day_offset = parsed.day_offset
     weekday = parsed.weekday
@@ -335,16 +357,7 @@ def handle_turn(
 
     # Always honor opt-out immediately, in any state.
     if intent == "opt_out":
-        decision = decide(
-            {"state": conv.state, "opted_out": conv.opted_out},
-            {"type": "opt_out"},
-            now,
-        )
-        if isinstance(decision, Allow):
-            reply = _execute_action(conv, decision.action, enqueue_fn)
-            conv.bot_messages.append(reply)
-            return [reply]
-        return []
+        return _opt_out(conv, now, enqueue_fn)
 
     # Check if awaiting confirmation and customer answered yes/no.
     if conv.state == "awaiting_confirm" and conv.pending_action is not None:

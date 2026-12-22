@@ -333,8 +333,14 @@ def get_conversation_by_token(token: str) -> dict[str, Any] | None:
         row = conn.execute(
             """
             SELECT c.id, c.ndr_id, c.token, c.language, c.state, c.owner, c.outcome,
+                   c.lock_until, c.address_changes, c.agent_state,
                    n.awb, n.brand, n.item_name, n.cod_amount, n.payment_mode,
-                   n.reason_code, n.attempt_no, n.city, n.is_sample
+                   n.reason_code, n.attempt_no, n.city, n.is_sample, n.preferred_language,
+                   EXISTS (
+                       SELECT 1 FROM opt_out o
+                       JOIN pii_vault p ON p.phone_hash = o.phone_hash
+                       WHERE p.ndr_id = c.ndr_id
+                   ) AS is_opted_out
             FROM conversation c
             JOIN ndr n ON n.ndr_id = c.ndr_id
             WHERE c.token = %s
@@ -430,73 +436,48 @@ def update_conversation_state(
                 )
 
 
-def save_proposed_reattempt(
+def get_pii(ndr_id: str) -> dict[str, Any]:
+    """Return raw PII, used only to mask it out of model payloads."""
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT name, phone, line1 FROM pii_vault WHERE ndr_id = %s",
+            (ndr_id,),
+        ).fetchone()
+        return dict(row) if row else {}
+
+
+def save_agent_turn(
     conversation_id: str,
-    ndr_id: str,
-    awb: str,
-    date: str,
-    slot: str,
-) -> str:
-    """Persist a pending reattempt proposal as a `proposed` action_intent row."""
-    action = {"type": "reattempt", "date": date, "slot": slot}
-    payload_hash = hashlib.sha256(canonical_json(action).encode("utf-8")).hexdigest()
-    intent_id = str(uuid.uuid4())
-    exp = int(now_ist().timestamp()) + 1800
+    *,
+    language: str,
+    state: str,
+    owner: str,
+    outcome: str | None,
+    address_changes: int,
+    agent_state: dict[str, Any],
+    only_if_state: str | None = None,
+) -> None:
+    """Persist one agent turn. `only_if_state` skips the save if the writer got there first."""
     with get_conn() as conn:
         with conn.transaction():
             conn.execute(
                 """
-                UPDATE action_intent
-                SET status = 'rejected'
-                WHERE conversation_id = %s AND status = 'proposed'
-                """,
-                (conversation_id,),
-            )
-            conn.execute(
-                """
-                INSERT INTO action_intent (
-                    intent_id, conversation_id, ndr_id, awb, action,
-                    payload_hash, exp, sig, status, attempts, created_at
-                ) VALUES (
-                    %s, %s, %s, %s, %s::jsonb,
-                    %s, %s, %s, 'proposed', 0, %s
-                )
+                UPDATE conversation
+                SET language = %s, state = %s, owner = %s, outcome = %s,
+                    address_changes = %s, agent_state = %s::jsonb
+                WHERE id = %s AND state = COALESCE(%s::text, state)
                 """,
                 (
-                    intent_id,
+                    language,
+                    state,
+                    owner,
+                    outcome,
+                    address_changes,
+                    canonical_json(agent_state),
                     conversation_id,
-                    ndr_id,
-                    awb,
-                    canonical_json(action),
-                    payload_hash,
-                    exp,
-                    "unsigned-phase-01",  # replaced in phase 02
-                    now_ist(),
+                    only_if_state,
                 ),
             )
-    return intent_id
-
-
-def get_proposed_reattempt(conversation_id: str) -> dict[str, Any] | None:
-    with get_conn() as conn:
-        row = conn.execute(
-            """
-            SELECT intent_id, action, awb, ndr_id
-            FROM action_intent
-            WHERE conversation_id = %s AND status = 'proposed'
-            ORDER BY created_at DESC
-            LIMIT 1
-            """,
-            (conversation_id,),
-        ).fetchone()
-        if not row:
-            return None
-        return {
-            "intent_id": str(row["intent_id"]),
-            "action": dict(row["action"]),
-            "awb": str(row["awb"]),
-            "ndr_id": str(row["ndr_id"]),
-        }
 
 
 def mark_intent_confirmed(intent_id: str, http_status: int) -> None:

@@ -59,6 +59,20 @@ def enqueue(
 
     with get_conn() as conn:
         with conn.transaction():
+            # Serialize per conversation: 'approved' rows are outside uq_action_intent_active,
+            # so a double-tapped "yes" could otherwise insert two intents.
+            conn.execute(
+                "SELECT 1 FROM conversation WHERE id = %s FOR UPDATE", (str(conversation_id),)
+            )
+            if action.get("type") == "opt_out":
+                conn.execute(
+                    """
+                    INSERT INTO opt_out (phone_hash)
+                    SELECT phone_hash FROM pii_vault WHERE ndr_id = %s AND phone <> ''
+                    ON CONFLICT DO NOTHING
+                    """,
+                    (intent["ndr_id"],),
+                )
             # Reject any superseded proposed rows for this conversation.
             conn.execute(
                 """

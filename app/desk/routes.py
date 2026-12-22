@@ -119,7 +119,12 @@ def get_conversation_detail_db(conv_id: str) -> dict[str, Any] | None:
             SELECT c.id, c.ndr_id, c.token, c.language, c.state, c.owner, c.outcome,
                    c.lock_by, c.lock_until, c.address_changes, c.created_at, c.resolved_at,
                    n.awb, n.brand, n.item_name, n.cod_amount, n.payment_mode,
-                   n.reason_code, n.attempt_no, n.attempted_at, n.city, n.pincode, n.is_sample
+                   n.reason_code, n.attempt_no, n.attempted_at, n.city, n.pincode, n.is_sample,
+                   EXISTS (
+                       SELECT 1 FROM opt_out o
+                       JOIN pii_vault p ON p.phone_hash = o.phone_hash
+                       WHERE p.ndr_id = c.ndr_id
+                   ) AS is_opted_out
             FROM conversation c
             JOIN ndr n ON n.ndr_id = c.ndr_id
             WHERE c.id = %s
@@ -315,6 +320,8 @@ def api_desk_message(conv_id: str, body: DeskMessageIn, user: DeskUser) -> dict[
         raise HTTPException(status_code=404, detail="Conversation not found")
     if not holds_lock(conv.get("lock_by"), conv.get("lock_until"), user):
         raise HTTPException(status_code=409, detail="Take over this conversation first.")
+    if conv.get("is_opted_out") or conv["state"] == "opted_out":
+        raise HTTPException(status_code=409, detail="Customer opted out. No more messages.")
 
     try:
         assert_no_promise(body.text)

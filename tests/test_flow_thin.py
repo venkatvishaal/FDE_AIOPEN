@@ -81,7 +81,6 @@ def test_thin_chat_flow_with_enqueued_outbox(monkeypatch: Any) -> None:
             "is_sample": True,
         },
         "messages": [],
-        "pending": None,
         "enqueued": [],
     }
 
@@ -119,17 +118,8 @@ def test_thin_chat_flow_with_enqueued_outbox(monkeypatch: Any) -> None:
         if outcome is not None:
             store["conv"]["outcome"] = outcome
 
-    def fake_save_proposed(_conv_id: str, ndr_id: str, awb: str, date_str: str, slot: str) -> str:
-        store["pending"] = {
-            "intent_id": "intent-1",
-            "ndr_id": ndr_id,
-            "awb": awb,
-            "action": {"type": "reattempt", "date": date_str, "slot": slot},
-        }
-        return "intent-1"
-
-    def fake_get_proposed(_conv_id: str) -> dict[str, Any] | None:
-        return store["pending"]
+    def fake_save_turn(_conv_id: str, *, only_if_state: str | None = None, **fields: Any) -> None:
+        store["conv"].update(fields)
 
     def fake_enqueue(conv_id: str, ndr: dict[str, Any], action: dict[str, Any]) -> dict[str, Any]:
         intent = {
@@ -141,7 +131,6 @@ def test_thin_chat_flow_with_enqueued_outbox(monkeypatch: Any) -> None:
             "status": "approved",
         }
         store["enqueued"].append(intent)
-        store["pending"] = None
         return intent
 
     from app.chat import channel as chat_channel
@@ -151,8 +140,9 @@ def test_thin_chat_flow_with_enqueued_outbox(monkeypatch: Any) -> None:
     monkeypatch.setattr(chat_routes, "list_messages", fake_list_msgs)
     monkeypatch.setattr(chat_channel, "add_message", fake_add_msg)
     monkeypatch.setattr(chat_routes, "update_conversation_state", fake_update_state)
-    monkeypatch.setattr(chat_routes, "save_proposed_reattempt", fake_save_proposed)
-    monkeypatch.setattr(chat_routes, "get_proposed_reattempt", fake_get_proposed)
+    monkeypatch.setattr(chat_routes, "save_agent_turn", fake_save_turn)
+    monkeypatch.setattr(chat_routes, "get_pii", lambda _ndr_id: {})
+    monkeypatch.setattr(chat_routes, "_llm_client", lambda: None)
     monkeypatch.setattr(chat_routes, "enqueue", fake_enqueue)
     monkeypatch.setattr(chat_routes, "list_sample_previews", lambda limit=6: [store["conv"]])
 
@@ -190,7 +180,7 @@ def test_thin_chat_flow_with_enqueued_outbox(monkeypatch: Any) -> None:
         # Turn 2: "haan" -> enqueued into signed outbox (NO direct TMS POST!)
         r2 = client.post(f"/c/{store['conv']['token']}/messages", json={"text": "haan"})
         assert r2.status_code == 200
-        assert "Booking now" in r2.json()["messages"][0]["text"]
+        assert "booking queue mein hai" in r2.json()["messages"][0]["text"]
         assert len(store["enqueued"]) == 1
         assert store["enqueued"][0]["action"] == {
             "type": "reattempt",

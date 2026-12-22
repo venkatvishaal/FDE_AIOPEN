@@ -38,6 +38,7 @@ def test_health_reports_tms_degraded(monkeypatch: Any) -> None:
     import app.main as main_mod
 
     monkeypatch.setattr(main_mod, "check_db", lambda: True)
+    monkeypatch.setattr(main_mod.PostgresLLMCache, "count_today", lambda _self: 7)
     set_tms_status("degraded")
     try:
         assert get_tms_status() == "degraded"
@@ -47,6 +48,7 @@ def test_health_reports_tms_degraded(monkeypatch: Any) -> None:
             data = r.json()
             assert data["tms"] == "degraded"
             assert data["ok"] is False
+            assert data["llm_calls_today"] == 7
     finally:
         set_tms_status("ok")
 

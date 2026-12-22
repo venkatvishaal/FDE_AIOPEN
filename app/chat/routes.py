@@ -5,6 +5,7 @@ import logging
 import threading
 import time
 from collections import defaultdict, deque
+from datetime import datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request
@@ -12,25 +13,28 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 
-from app.agent.parser import is_confirm_no, is_confirm_yes, parse_reattempt
-from app.agent.state import transition
+from app.agent.parser import parse
+from app.agent.state import AgentState, handle_turn, transition
 from app.chat.channel import (
     record_customer_message,
     render_message,
     send_bot_message,
-    slot_label,
 )
 from app.clock import IST, now_ist
 from app.db.repo import (
     get_conversation_by_token,
-    get_proposed_reattempt,
+    get_pii,
     get_random_sample_token,
     list_messages,
     list_sample_previews,
-    save_proposed_reattempt,
+    save_agent_turn,
     update_conversation_state,
 )
+from app.llm.cache import PostgresLLMCache
+from app.llm.client import LLMClient
 from app.outbox.queue import enqueue
+from app.policy.hijack import CITY_PINCODE_PREFIX, is_same_region
+from app.tms.client import get_tms_client
 
 logger = logging.getLogger(__name__)
 templates = Jinja2Templates(directory="app/templates")
@@ -105,7 +109,7 @@ def _serialize_message(msg: dict[str, Any]) -> MessageOut:
 
 def _ensure_first_message(conv: dict[str, Any]) -> list[dict[str, Any]]:
     messages = list_messages(conv["id"])
-    if conv["state"] == "new" and not messages:
+    if conv["state"] == "new" and not messages and not conv.get("is_opted_out"):
         first_text = render_message(
             conv["language"],
             "first_message",
@@ -130,6 +134,55 @@ def _ensure_first_message(conv: dict[str, Any]) -> list[dict[str, Any]]:
             )
         )
     return messages
+
+
+def _llm_client() -> LLMClient:
+    return LLMClient(cache=PostgresLLMCache())
+
+
+def _desk_owns(conv: dict[str, Any], now: datetime) -> bool:
+    """True while a person handles the chat. A silent customer who returns gets the bot again."""
+    if conv["owner"] != "desk":
+        return False
+    lock_until = conv.get("lock_until")
+    if lock_until is not None and lock_until > now:
+        return True
+    return conv["state"] == "desk" and conv.get("outcome") != "no_reply"
+
+
+def _city_for_pincode(city: str, pincode: str) -> str:
+    if is_same_region(city, pincode):
+        return city
+    return next((c.title() for c, p in CITY_PINCODE_PREFIX.items() if pincode.startswith(p)), "")
+
+
+def _load_agent(conv: dict[str, Any], history: list[dict[str, Any]]) -> AgentState:
+    """Rebuild the agent from the stored conversation row and earlier customer messages."""
+    saved = conv.get("agent_state") or {}
+    state = conv["state"]
+    if saved.get("in_flight") and state == "awaiting_confirm":
+        state = "resolved"
+    elif state == "desk" or (state == "awaiting_confirm" and not saved.get("pending_action")):
+        state = "awaiting_reply"
+    return AgentState(
+        language=conv["language"],
+        preferred_language=conv.get("preferred_language"),
+        reason_code=conv["reason_code"],
+        brand=conv["brand"],
+        item_name=conv["item_name"] or "parcel",
+        cod_amount=conv["cod_amount"],
+        awb_last4=conv["awb_last4"],
+        city=conv["city"],
+        state=state,
+        outcome=conv.get("outcome"),
+        opted_out=bool(conv.get("is_opted_out")),
+        address_changes=conv.get("address_changes") or 0,
+        pending_action=saved.get("pending_action"),
+        partial_address=saved.get("partial_address"),
+        awaiting_step_up=bool(saved.get("awaiting_step_up")),
+        step_up_passed=bool(saved.get("step_up_passed")),
+        customer_turns=[m["text"] for m in history if m["author"] == "customer"],
+    )
 
 
 @router.get("/", response_class=HTMLResponse)
@@ -177,105 +230,65 @@ def post_customer_message(token: str, body: MessageIn) -> MessagesResponse:
     if not conv:
         raise HTTPException(status_code=404, detail="Conversation not found")
 
-    _ensure_first_message(conv)
+    history = _ensure_first_message(conv)
     text = body.text.strip()
     if not text:
         raise HTTPException(status_code=422, detail="Message cannot be empty")
 
     record_customer_message(conv["id"], text)
-    lang = conv["language"]
-    state = conv["state"]
-    replies: list[dict[str, Any]] = []
+    now = now_ist()
+    if _desk_owns(conv, now) and parse(text).intent != "opt_out":
+        return MessagesResponse(messages=[])
 
-    if state == "resolved":
-        reply_text = render_message(
-            lang,
-            "already_resolved",
-            outcome=conv.get("outcome") or "reattempt_scheduled",
+    queued: list[dict[str, Any]] = []
+
+    def _enqueue(action: dict[str, Any]) -> None:
+        if action["type"] == "address_update":
+            action["city"] = _city_for_pincode(conv["city"], action["pincode"])
+        intent = enqueue(conv["id"], conv, action)
+        queued.append(action)
+        logger.info(
+            json.dumps(
+                {
+                    "event": "action_enqueued",
+                    "action_type": action["type"],
+                    "conversation_id": conv["id"],
+                    "ndr_id": conv["ndr_id"],
+                    "intent_id": intent["intent_id"],
+                }
+            )
         )
-        replies.append(send_bot_message(conv["id"], reply_text))
-        return MessagesResponse(messages=[_serialize_message(m) for m in replies])
 
-    if state == "awaiting_confirm":
-        pending = get_proposed_reattempt(conv["id"])
-        if pending and is_confirm_yes(text):
-            action = dict(pending["action"])
-            date_str = str(action["date"])
-            slot = str(action["slot"])
-            intent = enqueue(conv["id"], conv, action)
-            update_conversation_state(
-                conv["id"],
-                transition("awaiting_confirm", "awaiting_confirm"),
-                outcome="booking_queued",
-            )
-            booking_text = (
-                f"Booking now for {date_str} ({slot_label(lang, slot)}). "
-                "Refresh shortly to confirm it is booked."
-            )
-            replies.append(send_bot_message(conv["id"], booking_text))
-            logger.info(
-                json.dumps(
-                    {
-                        "event": "reattempt_enqueued",
-                        "conversation_id": conv["id"],
-                        "ndr_id": conv["ndr_id"],
-                        "intent_id": intent["intent_id"],
-                    }
-                )
-            )
-            return MessagesResponse(messages=[_serialize_message(m) for m in replies])
+    agent = _load_agent(conv, history)
+    replies = handle_turn(
+        agent,
+        text,
+        now,
+        llm_client=_llm_client(),
+        pincode_checker=lambda pincode: get_tms_client().check_pincode(pincode),
+        enqueue_fn=_enqueue,
+        pii=get_pii(conv["ndr_id"]),
+    )
 
-        if is_confirm_no(text):
-            update_conversation_state(conv["id"], transition("awaiting_confirm", "awaiting_reply"))
-            replies.append(send_bot_message(conv["id"], render_message(lang, "cancelled")))
-            return MessagesResponse(messages=[_serialize_message(m) for m in replies])
-
-        reparsed = parse_reattempt(text, now_ist().date())
-        if reparsed:
-            save_proposed_reattempt(
-                conv["id"], conv["ndr_id"], conv["awb"], reparsed.date, reparsed.slot
-            )
-            prompt = render_message(
-                lang,
-                "confirm_prompt",
-                brand=conv["brand"],
-                item=conv["item_name"] or "package",
-                awb_last4=conv["awb_last4"],
-                date=reparsed.date,
-                slot=slot_label(lang, reparsed.slot),
-            )
-            replies.append(send_bot_message(conv["id"], prompt))
-            return MessagesResponse(messages=[_serialize_message(m) for m in replies])
-
-        if pending:
-            action = pending["action"]
-            prompt = render_message(
-                lang,
-                "confirm_prompt",
-                brand=conv["brand"],
-                item=conv["item_name"] or "package",
-                awb_last4=conv["awb_last4"],
-                date=str(action["date"]),
-                slot=slot_label(lang, str(action["slot"])),
-            )
-            replies.append(send_bot_message(conv["id"], prompt))
-            return MessagesResponse(messages=[_serialize_message(m) for m in replies])
-
-    parsed = parse_reattempt(text, now_ist().date())
-    if parsed:
-        save_proposed_reattempt(conv["id"], conv["ndr_id"], conv["awb"], parsed.date, parsed.slot)
-        update_conversation_state(conv["id"], transition(state, "awaiting_confirm"))
-        prompt = render_message(
-            lang,
-            "confirm_prompt",
-            brand=conv["brand"],
-            item=conv["item_name"] or "package",
-            awb_last4=conv["awb_last4"],
-            date=parsed.date,
-            slot=slot_label(lang, parsed.slot),
+    if queued or agent.state not in {"resolved", "opted_out"}:
+        # The writer, not the chat, marks a booking resolved once the TMS confirms it.
+        in_flight = agent.state == "resolved"
+        save_agent_turn(
+            conv["id"],
+            language=agent.language,
+            state="awaiting_confirm" if in_flight else agent.state,
+            owner="desk" if agent.state == "desk" else "bot",
+            outcome=agent.outcome,
+            address_changes=agent.address_changes,
+            agent_state={
+                "pending_action": agent.pending_action,
+                "partial_address": agent.partial_address,
+                "awaiting_step_up": agent.awaiting_step_up,
+                "step_up_passed": agent.step_up_passed,
+                "in_flight": in_flight,
+            },
+            only_if_state=conv["state"] if in_flight else None,
         )
-        replies.append(send_bot_message(conv["id"], prompt))
-    else:
-        replies.append(send_bot_message(conv["id"], render_message(lang, "clarify")))
 
-    return MessagesResponse(messages=[_serialize_message(m) for m in replies])
+    sent = [send_bot_message(conv["id"], reply) for reply in replies]
+    return MessagesResponse(messages=[_serialize_message(m) for m in sent])

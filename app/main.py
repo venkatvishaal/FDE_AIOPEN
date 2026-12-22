@@ -19,6 +19,7 @@ from app.chat.routes import router as chat_router
 from app.config import get_settings
 from app.db.conn import check_db
 from app.desk.routes import router as desk_router
+from app.llm.cache import PostgresLLMCache
 from app.logging import configure_logging
 from app.outbox.writer import writer_loop
 from app.security import audit
@@ -120,5 +121,5 @@ def health() -> HealthResponse:
         db="ok" if db_ok else "down",
         tms=tms_stat,
         llm=settings.LLM_PROVIDER,
-        llm_calls_today=0,
+        llm_calls_today=PostgresLLMCache().count_today() if db_ok else 0,
     )

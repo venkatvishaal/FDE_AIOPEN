@@ -41,7 +41,11 @@ class ParsedReattempt(BaseModel):
     day_offset: int
 
 
-_STOP_WHOLE_RE = re.compile(r"^\s*(?:stop|स्टॉप|நிறுத்து)\s*[.!।]*\s*$", re.IGNORECASE)
+_STOP_WHOLE_RE = re.compile(
+    r"^\s*(?:(?:(?:please|pls)\s+)?stop(?:\s+(?:it|please|pls))?|"
+    r"स्टॉप|நிறுத்து)\s*[.!।]*\s*$",
+    re.IGNORECASE,
+)
 _OPT_OUT_PHRASE_RE = re.compile(
     r"(?:^\s*stop\s+(?:bhejna|messages?|messaging|sms|whatsapp)\b.*\b(?:band|stop)\b|"
     r"\b(?:bhejna band karo|message(?:s)? band karo|unsubscribe|opt[\s-]?out|"
@@ -208,13 +212,13 @@ def parse(text: str, lang: str = "en") -> ParseResult:
     if _STOP_WHOLE_RE.match(cleaned):
         return ParseResult(intent="opt_out", confidence=0.99)
 
-    # 2. Abuse check BEFORE phrase opt-out so "stop wasting my time" stays abusive
-    if _ABUSIVE_RE.search(cleaned):
-        return ParseResult(intent="abusive", confidence=0.95)
-
-    # 3. Explicit opt-out phrases (e.g. "stop bhejna band karo")
+    # 2. Explicit opt-out phrases first: an angry "don't message me" is still an opt-out
     if _OPT_OUT_PHRASE_RE.search(cleaned):
         return ParseResult(intent="opt_out", confidence=0.95)
+
+    # 3. Abuse ("stop wasting my time" matches no opt-out phrase, so it stays abusive)
+    if _ABUSIVE_RE.search(cleaned):
+        return ParseResult(intent="abusive", confidence=0.95)
 
     # 4. Discount / refund / free-delivery requests
     if _DISCOUNT_REFUND_RE.search(cleaned):
