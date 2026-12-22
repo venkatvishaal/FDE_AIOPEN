@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -35,26 +34,18 @@ def is_same_region(city: str | None, pincode: str) -> bool:
     return str(pincode).strip()[:2] == expected
 
 
+def city_for_pincode(city: str, pincode: str) -> str:
+    """City to send with an address update; blank when the region is unknown."""
+    if is_same_region(city, pincode):
+        return city
+    return next((c.title() for c, p in CITY_PINCODE_PREFIX.items() if pincode.startswith(p)), "")
+
+
 def verify_step_up(answer: str, conversation: Mapping[str, Any]) -> bool:
-    """Match customer step-up answer against item name or COD amount (case-insensitive)."""
-    cleaned = (answer or "").strip().lower()
-    if not cleaned:
-        return False
-
-    item_name = str(conversation.get("item_name") or "").strip().lower()
-    if item_name and item_name in cleaned:
-        return True
-
-    cod_amount = conversation.get("cod_amount")
-    if cod_amount is not None:
-        digits = re.sub(r"\D", "", cleaned)
-        cod_str = str(int(cod_amount))
-        if cod_str and cod_str == digits:
-            return True
-        if cod_str and re.search(rf"(?<!\d){re.escape(cod_str)}(?!\d)", cleaned):
-            return True
-
-    return False
+    """Match the last 4 digits of the registered phone, a fact the chat page never shows."""
+    last4 = str(conversation.get("phone_last4") or "")
+    digits = "".join(str(int(ch)) for ch in answer or "" if ch.isdecimal())
+    return len(last4) == 4 and digits == last4
 
 
 def check_address_change(
@@ -67,7 +58,7 @@ def check_address_change(
 
     - Maximum 1 address change per NDR.
     - Same-region pincode is allowed.
-    - Cross-region pincode requires step-up (item name or COD amount).
+    - Cross-region pincode requires step-up (last 4 digits of the registered phone).
     - Failed step-up or second change hands off to desk.
     """
     changes = int(conversation.get("address_changes") or 0)

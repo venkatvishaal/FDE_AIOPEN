@@ -72,6 +72,12 @@ def mask_text(
                 tok = _next_token("PHONE", counts)
                 out = re.sub(spaced_pat, tok, out)
                 replacements[tok] = "phone"
+            # The step-up answer is the last 4 digits on their own.
+            last4_pat = rf"(?<!\d){last10[-4:]}(?!\d)"
+            if re.search(last4_pat, out):
+                tok = _next_token("PHONE", counts)
+                out = re.sub(last4_pat, tok, out)
+                replacements[tok] = "phone"
 
     # 4. Known customer name from pii_vault (full name, then parts >= 3 chars)
     if pii and pii.get("name"):

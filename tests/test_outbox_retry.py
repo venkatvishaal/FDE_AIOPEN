@@ -250,3 +250,29 @@ def test_outbox_exhaustion_moves_to_desk_and_rejects_unsigned() -> None:
         assert res["rejected"] == 1
         assert store.intents[unsigned["intent_id"]]["status"] == "rejected"
         assert len(fake.write_log) == writes_before
+
+
+@pytest.mark.parametrize("error", [httpx.ConnectError("dns"), ValueError("bad json")])
+def test_one_broken_send_does_not_stop_the_queue(error: Exception) -> None:
+    now = datetime(2026, 12, 21, 11, 0, tzinfo=IST)
+    store = InMemoryOutboxStore()
+    action = {"type": "reattempt", "date": "2026-12-22", "slot": "morning"}
+
+    class Flaky(FakeTMS):
+        def reattempt(self, awb: str, *args: Any, **kwargs: Any) -> Any:
+            if awb == "AWB1":
+                raise error
+            return super().reattempt(awb, *args, **kwargs)
+
+    with freeze(now):
+        intents = [
+            build_signed_intent(
+                f"c{i}", {"ndr_id": f"N{i}", "awb": f"AWB{i}"}, action, key=TEST_KEY
+            )
+            for i in (1, 2)
+        ]
+        for intent in intents:
+            store.add(intent)
+        stats = process_once(store=store, client=Flaky(), signing_key=TEST_KEY)
+    assert (stats["retried"], stats["confirmed"]) == (1, 1)
+    assert store.intents[intents[0]["intent_id"]]["attempts"] == 1

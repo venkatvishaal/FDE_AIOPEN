@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+from datetime import UTC, datetime
 
 from app.security.audit import GENESIS_HASH, compute_row_hash, verify_chain
 
@@ -46,3 +47,10 @@ def test_audit_chain_verifies_and_detects_tamper() -> None:
     rows[1]["event"] = "tampered_event"
     res = verify_chain(rows, key=TEST_KEY)
     assert res == {"ok": False, "rows": 4, "first_break": 2}
+
+
+def test_audit_chain_verifies_when_postgres_returns_utc() -> None:
+    rows = _build_chain(3)
+    for row in rows:
+        row["ts"] = datetime.fromisoformat(row["ts"]).astimezone(UTC)
+    assert verify_chain(rows, key=TEST_KEY)["ok"] is True

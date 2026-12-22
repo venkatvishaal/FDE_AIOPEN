@@ -12,7 +12,7 @@
   "rto_initiated": "Ho gaya. Aapke {brand} order ({item}, AWB last 4: {awb_last4}) ka return request darj ho gaya hai.",
   "sunday_offer": "Sunday ko delivery nahi hoti. Kya Monday {next_date} ({slot}) chalega? Confirm ke liye HAAN likhein ya koi aur din batayein.",
   "ask_pincode": "Yeh pincode ({pincode}) verify nahi ho paaya. Kripya sahi 6-digit pincode bhejein.",
-  "step_up_verify": "Safety ke liye, yeh pincode ({pincode}) doosre region ka hai. Kripya apne order ka item name ya COD amount batayein.",
+  "step_up_verify": "Safety ke liye, yeh pincode ({pincode}) doosre region ka hai. Kripya is order mein registered mobile number ke aakhri 4 digit batayein.",
   "ask_address": "Kripya poora address bhejein: house/flat number, paas ka landmark aur 6-digit pincode.",
   "ask_slot": "Kripya delivery slot batayein: subah, dopahar ya shaam.",
   "ask_day": "Kripya din batayein (aaj, kal ya parso, Monday se Saturday).",

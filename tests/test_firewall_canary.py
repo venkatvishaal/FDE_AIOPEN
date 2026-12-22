@@ -94,3 +94,9 @@ def test_daily_call_cap_stops_4th_call() -> None:
         else:
             assert res is None
     assert calls[0] == 3
+
+
+def test_step_up_answer_is_masked() -> None:
+    from app.llm.firewall import mask_text
+
+    assert "1521" not in mask_text("it is 1521", {"phone": "9167021521"}).masked_text

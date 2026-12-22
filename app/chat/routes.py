@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 import time
 from collections import defaultdict, deque
@@ -33,7 +34,7 @@ from app.db.repo import (
 from app.llm.cache import PostgresLLMCache
 from app.llm.client import LLMClient
 from app.outbox.queue import enqueue
-from app.policy.hijack import CITY_PINCODE_PREFIX, is_same_region
+from app.policy.hijack import city_for_pincode
 from app.tms.client import get_tms_client
 
 logger = logging.getLogger(__name__)
@@ -147,12 +148,6 @@ def _desk_owns(conv: dict[str, Any], now: datetime) -> bool:
     return conv["state"] == "desk" and conv.get("outcome") != "no_reply"
 
 
-def _city_for_pincode(city: str, pincode: str) -> str:
-    if is_same_region(city, pincode):
-        return city
-    return next((c.title() for c, p in CITY_PINCODE_PREFIX.items() if pincode.startswith(p)), "")
-
-
 def _load_agent(conv: dict[str, Any], history: list[dict[str, Any]]) -> AgentState:
     """Rebuild the agent from the stored conversation row and earlier customer messages."""
     saved = conv.get("agent_state") or {}
@@ -243,7 +238,7 @@ def post_customer_message(token: str, body: MessageIn) -> MessagesResponse:
 
     def _enqueue(action: dict[str, Any]) -> None:
         if action["type"] == "address_update":
-            action["city"] = _city_for_pincode(conv["city"], action["pincode"])
+            action["city"] = city_for_pincode(conv["city"], action["pincode"])
         intent = enqueue(conv["id"], conv, action)
         queued.append(action)
         logger.info(
@@ -258,7 +253,9 @@ def post_customer_message(token: str, body: MessageIn) -> MessagesResponse:
             )
         )
 
+    pii = get_pii(conv["ndr_id"])
     agent = _load_agent(conv, history)
+    agent.phone_last4 = re.sub(r"\D", "", str(pii.get("phone") or ""))[-4:]
     replies = handle_turn(
         agent,
         text,
@@ -266,7 +263,7 @@ def post_customer_message(token: str, body: MessageIn) -> MessagesResponse:
         llm_client=_llm_client(),
         pincode_checker=lambda pincode: get_tms_client().check_pincode(pincode),
         enqueue_fn=_enqueue,
-        pii=get_pii(conv["ndr_id"]),
+        pii=pii,
     )
 
     if queued or agent.state not in {"resolved", "opted_out"}:

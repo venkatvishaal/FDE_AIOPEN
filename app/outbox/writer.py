@@ -35,10 +35,8 @@ def _outcome_for_action(action_type: str) -> str:
 class PostgresOutboxStore:
     """Database persistence layer for the outbox writer."""
 
-    def __init__(self) -> None:
-        self._next_due_ts: dict[str, float] = {}
-
     def fetch_due(self, now_ts: float, limit: int = 20) -> list[dict[str, Any]]:
+        # Filter by due time before LIMIT, so waiting retries never hide newer intents.
         with get_conn() as conn:
             rows = conn.execute(
                 """
@@ -46,32 +44,26 @@ class PostgresOutboxStore:
                        exp, sig, status, attempts, last_status, last_error, created_at, sent_at
                 FROM action_intent
                 WHERE status IN ('approved', 'queued')
+                  AND (sent_at IS NULL OR attempts = 0
+                       OR extract(epoch FROM sent_at)
+                          + (%s::int[])[LEAST(attempts, %s)] <= %s)
                 ORDER BY created_at ASC
                 LIMIT %s
                 """,
-                (limit,),
+                (list(RETRY_BACKOFF_SECONDS), MAX_ATTEMPTS, now_ts, limit),
             ).fetchall()
-
-        due: list[dict[str, Any]] = []
-        for r in rows:
-            iid = str(r["intent_id"])
-            due_ts = self._next_due_ts.get(iid)
-            if due_ts is None and r["sent_at"] is not None and r["attempts"] > 0:
-                idx = min(int(r["attempts"]) - 1, MAX_ATTEMPTS - 1)
-                due_ts = r["sent_at"].timestamp() + RETRY_BACKOFF_SECONDS[idx]
-                self._next_due_ts[iid] = due_ts
-            if due_ts is not None and due_ts > now_ts:
-                continue
-            item = dict(r)
-            item["intent_id"] = iid
-            item["conversation_id"] = str(item["conversation_id"])
-            item["action"] = dict(item["action"])
-            due.append(item)
-        return due
+        return [
+            {
+                **r,
+                "intent_id": str(r["intent_id"]),
+                "conversation_id": str(r["conversation_id"]),
+                "action": dict(r["action"]),
+            }
+            for r in rows
+        ]
 
     def mark_rejected(self, intent: dict[str, Any], reason: str) -> None:
         iid = intent["intent_id"]
-        self._next_due_ts.pop(iid, None)
         with get_conn() as conn:
             with conn.transaction():
                 conn.execute(
@@ -102,7 +94,6 @@ class PostgresOutboxStore:
         next_due_ts: float,
     ) -> None:
         iid = intent["intent_id"]
-        self._next_due_ts[iid] = next_due_ts
         with get_conn() as conn:
             with conn.transaction():
                 conn.execute(
@@ -124,7 +115,6 @@ class PostgresOutboxStore:
         last_error: str,
     ) -> None:
         iid = intent["intent_id"]
-        self._next_due_ts.pop(iid, None)
         with get_conn() as conn:
             with conn.transaction():
                 conn.execute(
@@ -154,7 +144,6 @@ class PostgresOutboxStore:
         http_status: int,
     ) -> None:
         iid = intent["intent_id"]
-        self._next_due_ts.pop(iid, None)
         action = intent["action"]
         action_type = str(action.get("type") or "")
         outcome = _outcome_for_action(action_type)
@@ -300,8 +289,10 @@ def process_once(
             active_store.mark_rejected(intent, exc.reason)
             stats["rejected"] += 1
             continue
-        except httpx.TimeoutException as exc:
-            err_tag = f"timeout:{type(exc).__name__}"
+        except (httpx.RequestError, ValueError) as exc:
+            # Outcome unknown (timeout, network, unreadable reply): the same key is safe to resend.
+            kind = "timeout" if isinstance(exc, httpx.TimeoutException) else "network"
+            err_tag = f"{kind}:{type(exc).__name__}"
             if next_attempt >= MAX_ATTEMPTS:
                 active_store.mark_failed(
                     intent, attempts=next_attempt, last_status=None, last_error=err_tag

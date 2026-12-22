@@ -72,6 +72,7 @@ class AgentState:
     item_name: str = "parcel"
     cod_amount: int = 0
     awb_last4: str = "0000"
+    phone_last4: str = ""
     city: str = ""
     preferred_language: str | None = None
     state: str = "awaiting_reply"
@@ -221,8 +222,7 @@ def _handle_address_proposal(
             "state": conv.state,
             "opted_out": conv.opted_out,
             "city": conv.city,
-            "item_name": conv.item_name,
-            "cod_amount": conv.cod_amount,
+            "phone_last4": conv.phone_last4,
             "address_changes": conv.address_changes,
             "step_up_passed": conv.step_up_passed,
         },
@@ -305,8 +305,7 @@ def handle_turn(
                 "state": conv.state,
                 "opted_out": conv.opted_out,
                 "city": conv.city,
-                "item_name": conv.item_name,
-                "cod_amount": conv.cod_amount,
+                "phone_last4": conv.phone_last4,
                 "address_changes": conv.address_changes,
             },
             {
@@ -368,8 +367,7 @@ def handle_turn(
                     "state": conv.state,
                     "opted_out": conv.opted_out,
                     "city": conv.city,
-                    "item_name": conv.item_name,
-                    "cod_amount": conv.cod_amount,
+                    "phone_last4": conv.phone_last4,
                     "address_changes": conv.address_changes,
                     "step_up_passed": conv.step_up_passed,
                 },

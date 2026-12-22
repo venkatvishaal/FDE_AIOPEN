@@ -63,6 +63,24 @@
       <button type="button" class="btn btn-outline" onclick="deskAction('{{ conv.id }}', {type:'rto', reason:'not_wanted'})">Mark RTO</button>
       <button type="button" class="btn btn-outline" onclick="deskAction('{{ conv.id }}', {type:'opt_out'})">Opt out</button>
     </div>
+    <form class="composer-form" style="margin-top:12px; flex-wrap:wrap;"
+          onsubmit="event.preventDefault(); deskAction('{{ conv.id }}', {type:'reattempt', ...Object.fromEntries(new FormData(this))})">
+      <input type="date" name="date" required aria-label="Re-attempt date">
+      <select name="slot" class="desk-input" aria-label="Re-attempt slot">
+        <option value="morning">Morning</option>
+        <option value="afternoon">Afternoon</option>
+        <option value="evening">Evening</option>
+      </select>
+      <button type="submit" class="btn btn-outline">Book re-attempt</button>
+    </form>
+    <form class="composer-form" style="margin-top:12px; flex-wrap:wrap;"
+          onsubmit="event.preventDefault(); deskAction('{{ conv.id }}', {type:'address_update', ...Object.fromEntries(new FormData(this))})">
+      <input name="line1" required maxlength="200" placeholder="House and street" aria-label="House and street">
+      <input name="landmark" maxlength="100" placeholder="Landmark (optional)" aria-label="Landmark (optional)">
+      <input name="pincode" required inputmode="numeric" pattern="[0-9]{6}" title="6 digits" placeholder="Pincode" aria-label="Pincode">
+      <button type="submit" class="btn btn-outline">Update address</button>
+    </form>
+    <p class="meta" style="margin:8px 0 0;">Check who you are talking to before changing an address.</p>
   </div>
 
   <div style="margin-top:16px;">

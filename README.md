@@ -54,7 +54,7 @@ flowchart LR
 ## Security, built in
 
 - **Scam-proof outreach:** no URLs in templates, verification facts (brand, item, COD amount, AWB last 4), and explicit "never ask for OTP, card details or fees" notice
-- **Redirect-fraud guard:** new pincodes must match the city's region prefix (or pass item-name/COD step-up); second address change hands off to desk
+- **Redirect-fraud guard:** new pincodes must match the city's region prefix (or the customer gives the last 4 digits of the registered phone); second address change hands off to desk
 - **PII egress firewall:** phone numbers, pincodes, names, and address spans are masked before any model call; hard-blocks if any 10- or 6-digit run survives (canary test in CI)
 - **Signed, idempotent outbox:** HMAC-SHA256 verified before every TMS write; `Idempotency-Key: intent_id` on every retry
 - **Promise deny-list:** blocks refund, discount, cashback, and free-delivery promises across all 4 languages on both bot and desk replies

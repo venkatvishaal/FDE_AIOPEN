@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from app.clock import IST, freeze
 from app.desk import routes as desk_routes
 from app.desk.auth import auth_limiter
+from app.tms.fake import FakeTMS
 
 
 def _setup_desk_env(monkeypatch: Any) -> dict[str, Any]:
@@ -151,3 +152,40 @@ def test_cutoff_strip_states() -> None:
     stopped = desk_routes.compute_cutoff_strip("opted_out", 1, "opted_out", now=now)
     assert stopped["tone"] == "muted"
     assert stopped["label"] == "Opted out"
+
+
+def test_desk_can_update_address_after_handoff(monkeypatch: Any) -> None:
+    state = _setup_desk_env(monkeypatch)
+    now = datetime(2026, 12, 21, 11, 0, tzinfo=IST)
+    # A second, cross-region change: exactly what the bot hands to the desk.
+    state["conv"].update(
+        state="desk",
+        address_changes=1,
+        lock_by="desk",
+        lock_until=now + timedelta(minutes=10),
+    )
+    monkeypatch.setattr(desk_routes, "get_tms_client", FakeTMS)
+    from app.main import app
+
+    def send(pincode: str) -> Any:
+        action = {"type": "address_update", "line1": "Flat 9, MG Road", "pincode": pincode}
+        return client.post(
+            "/desk/api/conversations/conv-d1/actions",
+            json={"action": action},
+            auth=("desk", "desk-pass-123456"),
+        )
+
+    with freeze(now), TestClient(app) as client:
+        assert send("4110").status_code == 400
+        assert state["enqueued"] == []
+        assert send("110001").status_code == 200
+        ((_, action),) = state["enqueued"]
+        assert (action["pincode"], action["city"]) == ("110001", "Delhi")
+
+        class Down:
+            def check_pincode(self, _pincode: str) -> None:
+                raise RuntimeError("down")
+
+        monkeypatch.setattr(desk_routes, "get_tms_client", Down)
+        assert send("110001").status_code == 503
+        assert len(state["enqueued"]) == 1

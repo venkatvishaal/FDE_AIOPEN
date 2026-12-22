@@ -126,6 +126,7 @@ def run_case(
         brand=str(row.get("brand") or "Wakefit"),
         item_name="Kurta",
         cod_amount=499,
+        phone_last4="3210",
         awb_last4=awb[-4:],
         city=str(row.get("city") or ""),
         preferred_language=str(row.get("language") or None),

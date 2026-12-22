@@ -142,14 +142,14 @@ def test_address_survives_pincode_correction_between_requests(chat: Chat) -> Non
 
 def test_cross_region_address_needs_step_up(chat: Chat) -> None:
     chat.say(ADDRESS + "110001")
-    chat.say("Kurta")
+    chat.say("1521")
     chat.say("yes")
     assert (chat.writes[0]["pincode"], chat.writes[0]["city"]) == ("110001", "Delhi")
 
 
 def test_failed_step_up_goes_to_desk_and_bot_goes_quiet(chat: Chat) -> None:
     chat.say(ADDRESS + "110001")
-    assert len(chat.say("no idea")) == 1
+    assert len(chat.say("Kurta, 499")) == 1
     assert (chat.conv["state"], chat.conv["owner"]) == ("desk", "desk")
     assert chat.say("tomorrow morning") == []
     assert chat.writes == []

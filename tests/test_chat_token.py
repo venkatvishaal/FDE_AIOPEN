@@ -43,6 +43,9 @@ def test_desk_basic_auth_and_lockout(monkeypatch: Any) -> None:
         return {"user": user}
 
     with TestClient(test_app) as client:
+        # Opening the page without a password is not a failed login
+        for _ in range(12):
+            assert client.get("/protected").status_code == 401
         # Wrong password 10 times locks out IP on 11th
         for _ in range(10):
             r = client.get("/protected", auth=("desk", "wrong"))

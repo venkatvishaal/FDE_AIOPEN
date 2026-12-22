@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta
 from typing import Annotated, Any
 
@@ -16,8 +17,10 @@ from app.desk.locks import compute_lock_update, holds_lock
 from app.desk.metrics import Metrics, load_metrics
 from app.outbox.queue import enqueue
 from app.policy.gate import Allow, Ask, Handoff, Refuse, decide
+from app.policy.hijack import city_for_pincode
 from app.policy.promises import PromiseViolation, assert_no_promise
 from app.security import audit
+from app.tms.client import get_tms_client
 
 templates = Jinja2Templates(directory="app/templates")
 router = APIRouter()
@@ -191,6 +194,8 @@ def _format_refusal(decision: Ask | Refuse | Handoff) -> str:
             return f"Sunday deliveries are not available. Offer {nxt} instead."
         if decision.question_key == "ask_pincode":
             return "Pincode must be a valid 6-digit serviceable pincode."
+        if decision.question_key == "ask_address":
+            return "Enter the house number and street."
         if decision.question_key == "ask_day_window":
             return "Re-attempt date must be between today and 3 days ahead (IST)."
         return f"More details needed: {decision.question_key}"
@@ -350,11 +355,29 @@ def api_desk_action(conv_id: str, body: DeskActionIn, user: DeskUser) -> dict[st
     if not holds_lock(conv.get("lock_by"), conv.get("lock_until"), user):
         raise HTTPException(status_code=409, detail="Take over this conversation first.")
 
-    decision = decide(conv, body.action, now_ist())
+    pincode_result = None
+    if body.action.get("type") == "address_update":
+        # The desk agent is the identity check, so step-up and the one-change limit are waived.
+        conv = {**conv, "address_changes": 0, "step_up_passed": True}
+        pincode = str(body.action.get("pincode") or "").strip()
+        if re.fullmatch(r"[0-9]{6}", pincode):
+            try:
+                pincode_result = get_tms_client().check_pincode(pincode)
+            except Exception as exc:
+                raise HTTPException(
+                    status_code=503, detail="Could not check the pincode. Try again."
+                ) from exc
+        else:
+            pincode_result = {"valid": False, "serviceable": False}
+
+    decision = decide(conv, body.action, now_ist(), pincode_result=pincode_result)
     if not isinstance(decision, Allow):
         raise HTTPException(status_code=400, detail=_format_refusal(decision))
 
-    intent = enqueue(conv_id, conv, decision.action)
+    action = decision.action
+    if action["type"] == "address_update":
+        action = {**action, "city": city_for_pincode(conv["city"], action["pincode"])}
+    intent = enqueue(conv_id, conv, action)
     audit.append(
         "desk_action_enqueued",
         conv_id,

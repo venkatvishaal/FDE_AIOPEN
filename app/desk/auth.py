@@ -65,7 +65,7 @@ def require_desk_auth(
 
     settings = get_settings()
     if not credentials or not settings.DESK_PASSWORD:
-        auth_limiter.record_failure(ip)
+        # Every browser's first visit has no credentials, so this is not a failed login.
         raise HTTPException(
             status_code=401,
             detail="Authentication required",

@@ -211,6 +211,7 @@ def run_replay(*, use_fake: bool = True, chaos: bool = False) -> dict[str, Any]:
                 item_name=item_name,
                 cod_amount=int(ev.get("cod_amount") or 0),
                 awb_last4=awb[-4:],
+                phone_last4=str(cust.get("phone") or "")[-4:],
                 city=city,
                 state="awaiting_reply",
             )
@@ -239,7 +240,7 @@ def run_replay(*, use_fake: bool = True, chaos: bool = False) -> dict[str, Any]:
                 for turn in turns:
                     # For synthetic replay only: avoid cross-region mismatches unrelated to S6.
                     if conv.awaiting_step_up:
-                        turn = item_name
+                        turn = conv.phone_last4
                     handle_turn(
                         conv,
                         turn,

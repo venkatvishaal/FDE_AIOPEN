@@ -5,7 +5,7 @@ import hmac
 from collections.abc import Sequence
 from typing import Any
 
-from app.clock import now_ist
+from app.clock import IST, now_ist
 from app.config import get_settings
 from app.db.conn import get_conn
 from app.policy.signing import canonical_json
@@ -52,7 +52,8 @@ def verify_chain(rows: Sequence[dict[str, Any]], *, key: str | None = None) -> d
         if row.get("prev_hash") != prev_hash:
             return {"ok": False, "rows": len(rows), "first_break": seq}
         ts = row["ts"]
-        ts_iso = ts.isoformat() if hasattr(ts, "isoformat") else str(ts)
+        # Rows are hashed in IST; Postgres returns them in the session time zone.
+        ts_iso = ts.astimezone(IST).isoformat() if hasattr(ts, "astimezone") else str(ts)
         expected = compute_row_hash(
             prev_hash,
             ts_iso=ts_iso,
@@ -83,6 +84,8 @@ def append(
 
     with get_conn() as conn:
         with conn.transaction():
+            # One appender at a time, or two rows chain to the same parent.
+            conn.execute("SELECT pg_advisory_xact_lock(7001)")
             last = conn.execute(
                 "SELECT row_hash FROM audit_log ORDER BY seq DESC LIMIT 1"
             ).fetchone()

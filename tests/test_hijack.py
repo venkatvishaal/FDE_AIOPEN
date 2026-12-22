@@ -20,15 +20,21 @@ def test_same_region_allowed_and_second_change_handoff() -> None:
 
 
 def test_cross_region_step_up_pass_and_fail() -> None:
-    conv = {"city": "Chennai", "item_name": "Wireless earbuds", "cod_amount": 799}
+    conv = {
+        "city": "Chennai",
+        "item_name": "Wireless earbuds",
+        "cod_amount": 799,
+        "phone_last4": "1521",
+    }
     assert check_address_change(conv, "110016").decision == "step_up"
-    assert (
-        check_address_change(conv, "110016", step_up_answer="wireless earbuds").decision == "allow"
-    )
-    assert check_address_change(conv, "110016", step_up_answer="INR 799").decision == "allow"
-    failed = check_address_change(conv, "110016", step_up_answer="laptop")
-    assert failed.decision == "handoff"
-    assert failed.reason == "step_up_failed"
+    for answer in ("1521", "it is 1521", "१५२१"):
+        assert check_address_change(conv, "110016", step_up_answer=answer).decision == "allow"
+    # The chat page shows the item and COD amount, so neither proves anything.
+    for answer in ("wireless earbuds", "INR 799", "1520 1521", "laptop", ""):
+        failed = check_address_change(conv, "110016", step_up_answer=answer)
+        assert (failed.decision, failed.reason) == ("handoff", "step_up_failed")
+    no_phone = dict(conv, phone_last4="")
+    assert check_address_change(no_phone, "110016", step_up_answer="").decision == "handoff"
 
 
 def test_cross_region_flow_in_state_machine() -> None:
