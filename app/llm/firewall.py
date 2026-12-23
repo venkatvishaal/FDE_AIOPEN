@@ -51,9 +51,11 @@ def mask_text(
     # 1. Known raw address line1 from pii_vault
     if pii and pii.get("line1"):
         raw_line1 = _ascii_digits(str(pii["line1"])).strip()
-        if len(raw_line1) >= 4 and raw_line1.lower() in out.lower():
+        # Match word by word: customers drop the commas in "108, Civil Lines".
+        line1_pat = r"\W+".join(map(re.escape, re.findall(r"\w+", raw_line1)))
+        if len(raw_line1) >= 4 and line1_pat and re.search(line1_pat, out, re.IGNORECASE):
             tok = _next_token("ADDR", counts)
-            out = re.sub(re.escape(raw_line1), tok, out, flags=re.IGNORECASE)
+            out = re.sub(line1_pat, tok, out, flags=re.IGNORECASE)
             replacements[tok] = "addr"
 
     # 2. Address span detected by local address parser (if full address, not pincode-only)

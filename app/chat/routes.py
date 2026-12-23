@@ -73,6 +73,8 @@ class TokenRateLimiter:
 
 
 chat_rate_limiter = TokenRateLimiter()
+# The open page polls every 5 s; that must not use up the customer's 20 messages.
+chat_poll_limiter = TokenRateLimiter(limit=60)
 
 
 def _enforce_rate_limit(token: str) -> None:
@@ -217,6 +219,17 @@ def chat_page(request: Request, token: str) -> HTMLResponse:
     )
 
 
+@router.get("/c/{token}/messages", response_model=MessagesResponse)
+def get_messages(token: str) -> MessagesResponse:
+    """The whole thread, so an open page shows desk replies and booking confirmations."""
+    if not chat_poll_limiter.allow(token):
+        raise HTTPException(status_code=429, detail="Too many requests")
+    conv = get_conversation_by_token(token)
+    if not conv:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return MessagesResponse(messages=[_serialize_message(m) for m in list_messages(conv["id"])])
+
+
 @router.post("/c/{token}/messages", response_model=MessagesResponse)
 def post_customer_message(token: str, body: MessageIn) -> MessagesResponse:
     _enforce_rate_limit(token)
@@ -284,7 +297,7 @@ def post_customer_message(token: str, body: MessageIn) -> MessagesResponse:
     if queued or agent.state not in {"resolved", "opted_out"}:
         # The writer, not the chat, marks a booking resolved once the TMS confirms it.
         in_flight = agent.state == "resolved"
-        save_agent_turn(
+        saved = save_agent_turn(
             conv["id"],
             language=agent.language,
             state="awaiting_confirm" if in_flight else agent.state,
@@ -298,8 +311,15 @@ def post_customer_message(token: str, body: MessageIn) -> MessagesResponse:
                 "step_up_passed": agent.step_up_passed,
                 "in_flight": in_flight,
             },
+            loaded_lock_until=conv.get("lock_until"),
             only_if_state=conv["state"] if in_flight else None,
         )
+        if not saved:
+            # A STOP or takeover landed during this turn: its reply is out of date. If only
+            # the writer was faster, the booking stands and the customer still hears about it.
+            fresh = get_conversation_by_token(token)
+            if not queued or not fresh or fresh["is_opted_out"]:
+                return MessagesResponse(messages=[])
 
     sent = [send_bot_message(conv["id"], reply) for reply in replies]
     return MessagesResponse(messages=[_serialize_message(m) for m in sent])

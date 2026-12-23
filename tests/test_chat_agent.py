@@ -40,7 +40,7 @@ class Chat:
             "brand": "Plum",
             "item_name": "Kurta",
             "cod_amount": 499,
-            "reason_code": "ADDRESS_ISSUE",
+            "reason_code": "CUSTOMER_NOT_REACHABLE",
             "city": "Chennai",
         }
         self.messages: list[dict[str, Any]] = []
@@ -65,9 +65,12 @@ class Chat:
                 self.conv["is_opted_out"] = True
             return {"intent_id": "i1"}
 
-        def save(_id: str, *, only_if_state: str | None = None, **fields: Any) -> None:
-            if only_if_state in (None, self.conv["state"]):
-                self.conv.update(fields)
+        def save(_id: str, *, only_if_state: str | None = None, **fields: Any) -> bool:
+            fields.pop("loaded_lock_until")
+            if only_if_state not in (None, self.conv["state"]):
+                return False
+            self.conv.update(fields)
+            return True
 
         def transport(_system: str, prompt: str) -> tuple[str, int, int]:
             self.prompts.append(prompt)
@@ -295,3 +298,28 @@ def test_yes_that_clashes_with_a_desk_action_writes_nothing(
     monkeypatch.setattr(routes, "enqueue", refuse)
     assert "already scheduled" in chat.say("yes")[0]
     assert chat.conv == before
+
+
+@pytest.mark.parametrize("draft", [False, True])
+def test_model_sees_nothing_while_an_address_is_expected(chat: Chat, draft: bool) -> None:
+    if draft:
+        chat.say(ADDRESS + "60001")
+    else:
+        chat.conv["reason_code"] = "ADDRESS_ISSUE"
+    chat.say("come to Shanti Niketan behind Ganesh temple Andheri")
+    assert chat.prompts == []
+    assert chat.conv["state"] == "desk"
+
+
+def test_open_page_can_fetch_a_desk_reply(chat: Chat) -> None:
+    channel.add_message("c1", "out", "desk", "This is Asha from the desk.")
+    got = chat.client.get("/c/t/messages").json()["messages"]
+    assert [(m["author"], m["text"]) for m in got] == [("desk", "This is Asha from the desk.")]
+
+
+def test_polling_does_not_use_up_the_message_limit(chat: Chat) -> None:
+    routes.chat_poll_limiter.reset()
+    codes = [chat.client.get("/c/t/messages").status_code for _ in range(61)]
+    assert codes == [200] * 60 + [429]
+    assert len(chat.say("tomorrow evening")) == 1
+    routes.chat_poll_limiter.reset()

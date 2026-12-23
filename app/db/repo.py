@@ -4,6 +4,7 @@ import hashlib
 import json
 import secrets
 import uuid
+from datetime import datetime
 from typing import Any
 
 from app.agent.parser import pick_language
@@ -398,17 +399,25 @@ def save_agent_turn(
     outcome: str | None,
     address_changes: int,
     agent_state: dict[str, Any],
+    loaded_lock_until: datetime | None,
     only_if_state: str | None = None,
-) -> None:
-    """Persist one agent turn. `only_if_state` skips the save if the writer got there first."""
+) -> bool:
+    """Persist one agent turn. False if it was out of date and nothing was saved.
+
+    A STOP or desk takeover since the turn began wins, unless this turn is itself a STOP.
+    `only_if_state` also skips the save if the writer got there first.
+    """
     with get_conn() as conn:
         with conn.transaction():
-            conn.execute(
+            updated = conn.execute(
                 """
                 UPDATE conversation
                 SET language = %s, state = %s, owner = %s, outcome = %s,
                     address_changes = %s, agent_state = %s::jsonb
                 WHERE id = %s AND state = COALESCE(%s::text, state)
+                  AND (%s::text = 'opted_out'
+                       OR (state <> 'opted_out'
+                           AND lock_until IS NOT DISTINCT FROM %s::timestamptz))
                 """,
                 (
                     language,
@@ -419,8 +428,11 @@ def save_agent_turn(
                     canonical_json(agent_state),
                     conversation_id,
                     only_if_state,
+                    state,
+                    loaded_lock_until,
                 ),
             )
+    return updated.rowcount == 1
 
 
 def mark_intent_confirmed(intent_id: str, http_status: int) -> None:

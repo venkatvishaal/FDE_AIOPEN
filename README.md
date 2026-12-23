@@ -55,7 +55,7 @@ flowchart LR
 
 - **Scam-proof outreach:** no URLs in templates, verification facts (brand, item, COD amount, AWB last 4), and explicit "never ask for OTP, card details or fees" notice
 - **Redirect-fraud guard:** new pincodes must match the city's region prefix (or the customer gives the last 4 digits of the registered phone); second address change hands off to desk
-- **PII egress firewall:** phone numbers, pincodes, names, and address spans are masked before any model call; hard-blocks if any run of 6 or more digits survives, however it is spaced (canary test in CI)
+- **PII egress firewall:** phone numbers, pincodes, names, and address spans are masked before any model call, and no call is made while an address is expected; a new address typed in any other chat may not be recognised; hard-blocks if any run of 6 or more digits survives, however it is spaced (canary test in CI)
 - **Signed, idempotent outbox:** HMAC-SHA256 verified before every TMS write; `Idempotency-Key: intent_id` on every retry
 - **Promise deny-list:** blocks refund, discount, cashback, and free-delivery promises across all 4 languages on both bot and desk replies
 - **Audit chain & hardening:** HMAC prev-hash audit chain (`/admin/audit/verify`), Basic auth with 10/15-min IP lockout, 20 req/min/token chat rate limit, CSP headers, no CORS, JSON IDs-only logging
@@ -102,7 +102,7 @@ python -m app.tools.replay --fake --chaos
 ## Limits of this pilot
 
 - Chat runs on a simulated customer page; WhatsApp templates are written but not sent
-- One shared desk login (`DESK_USER` / `DESK_PASSWORD`)
+- Desk logins come from environment variables: one per agent in `DESK_USERS`, plus a shared `DESK_USER` / `DESK_PASSWORD`. Takeover locks only separate agents who use their own login
 - 2,000-NDR chaos replay above ran against the in-memory **fake TMS**; a live sandbox replay takes ~75 min on a dedicated `replay-1` tenant key
 - Free-tier hosting and model; production would move to a paid tier that does not use prompts for training
 

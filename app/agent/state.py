@@ -348,7 +348,14 @@ def handle_turn(
     llm_failed = False
     if intent == "unclear" or parsed.confidence < 0.7:
         if llm_client is not None:
-            model_res = llm_client.classify(conv.reason_code, conv.customer_turns, pii=pii)
+            # The firewall cannot recognise every address, so the model sees no message
+            # while one is expected. Unclear replies then go to the desk.
+            expects_address = conv.reason_code == "ADDRESS_ISSUE" or bool(conv.partial_address)
+            model_res = (
+                None
+                if expects_address
+                else llm_client.classify(conv.reason_code, conv.customer_turns, pii=pii)
+            )
             if model_res is not None:
                 conv.decided_by_llm += 1
                 # The model may read a reply, but only an explicit yes can authorise a write.

@@ -72,7 +72,8 @@ def require_desk_auth(
         raise HTTPException(status_code=429, detail="Too many failed login attempts")
 
     settings = get_settings()
-    if not credentials or not settings.DESK_PASSWORD:
+    logins = {settings.DESK_USER: settings.DESK_PASSWORD, **settings.DESK_USERS}
+    if not credentials or not any(logins.values()):
         # Every browser's first visit has no credentials, so this is not a failed login.
         raise HTTPException(
             status_code=401,
@@ -80,9 +81,9 @@ def require_desk_auth(
             headers={"WWW-Authenticate": "Basic"},
         )
 
-    user_ok = hmac.compare_digest(credentials.username, settings.DESK_USER)
-    pass_ok = hmac.compare_digest(credentials.password, settings.DESK_PASSWORD)
-    if not (user_ok and pass_ok):
+    expected = logins.get(credentials.username, "")
+    pass_ok = hmac.compare_digest(credentials.password.encode(), expected.encode())
+    if not (expected and pass_ok):
         auth_limiter.record_failure(ip)
         raise HTTPException(
             status_code=401,

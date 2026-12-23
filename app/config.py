@@ -46,6 +46,8 @@ class Settings(BaseSettings):
     # Desk console login
     DESK_USER: str = "desk"
     DESK_PASSWORD: str = ""
+    # One login per desk agent, as JSON: {"asha": "password"}. Takeover locks need this.
+    DESK_USERS: dict[str, str] = {}
     ADMIN_TOKEN: str = ""
     WEBHOOK_PATH_TOKEN: str = ""
 

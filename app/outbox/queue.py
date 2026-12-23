@@ -124,6 +124,42 @@ def enqueue(
                 row["action"] = dict(row["action"])
                 return row
 
+            # An attempt that failed may still have reached the TMS (lost reply), so the same
+            # action goes out again under its first Idempotency-Key, never a new one.
+            prior = conn.execute(
+                """
+                SELECT intent_id FROM action_intent
+                WHERE ndr_id = %s AND payload_hash = %s
+                  AND status IN ('failed', 'rejected') AND sent_at IS NOT NULL
+                ORDER BY created_at DESC LIMIT 1
+                """,
+                key_fields,
+            ).fetchone()
+            if prior:
+                intent = build_signed_intent(
+                    conversation_id, ndr, action, intent_id=str(prior["intent_id"]), key=key
+                )
+                # sent_at stays: it records that this key has been used.
+                conn.execute(
+                    """
+                    UPDATE action_intent
+                    SET conversation_id = %s, awb = %s, action = %s::jsonb, exp = %s, sig = %s,
+                        status = 'approved', attempts = 0, last_status = NULL,
+                        last_error = NULL, created_at = %s
+                    WHERE intent_id = %s
+                    """,
+                    (
+                        intent["conversation_id"],
+                        intent["awb"],
+                        canonical_json(intent["action"]),
+                        intent["exp"],
+                        intent["sig"],
+                        intent["created_at"],
+                        intent["intent_id"],
+                    ),
+                )
+                return intent
+
             try:
                 conn.execute(
                     """

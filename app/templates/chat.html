@@ -55,6 +55,7 @@
   const thread = document.getElementById("thread");
   const sendBtn = document.getElementById("send-btn");
   const errBox = document.getElementById("error-banner");
+  const indic = {{ (conv.language in ['hi', 'ta']) | tojson }};
 
   document.querySelectorAll(".chip").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -65,7 +66,7 @@
 
   function appendMsg(author, text) {
     const div = document.createElement("div");
-    div.className = "bubble " + (author === "customer" ? "bubble-customer" : author === "desk" ? "bubble-desk" : "bubble-bot");
+    div.className = "bubble " + (indic ? "bubble-indic " : "") + (author === "customer" ? "bubble-customer" : author === "desk" ? "bubble-desk" : "bubble-bot");
     if (author === "desk") {
       const label = document.createElement("div");
       label.className = "bubble-author";
@@ -76,6 +77,19 @@
     thread.appendChild(div);
     window.scrollTo({ top: document.body.scrollHeight });
   }
+
+  // Desk replies and booking confirmations arrive without the customer writing anything.
+  setInterval(async () => {
+    if (document.hidden || sendBtn.disabled) return;
+    try {
+      const resp = await fetch(window.location.pathname + "/messages");
+      if (!resp.ok) return;
+      const { messages } = await resp.json();
+      if (sendBtn.disabled || messages.length === thread.children.length) return;
+      thread.replaceChildren();
+      for (const m of messages) appendMsg(m.author, m.text);
+    } catch (err) { /* offline: the next poll tries again */ }
+  }, 5000);
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -95,6 +109,7 @@
       const data = await resp.json();
       for (const m of data.messages || []) appendMsg(m.author, m.text);
     } catch (err) {
+      input.value = text;
       errBox.style.display = "block";
     } finally {
       sendBtn.disabled = false;

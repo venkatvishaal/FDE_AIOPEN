@@ -111,8 +111,10 @@ def test_thin_chat_flow_with_enqueued_outbox(monkeypatch: Any) -> None:
         fake_add_msg(conv_id, "out", "bot", text)
         return True
 
-    def fake_save_turn(_conv_id: str, *, only_if_state: str | None = None, **fields: Any) -> None:
+    def fake_save_turn(_conv_id: str, *, only_if_state: str | None = None, **fields: Any) -> bool:
+        fields.pop("loaded_lock_until")
         store["conv"].update(fields)
+        return True
 
     def fake_enqueue(conv_id: str, ndr: dict[str, Any], action: dict[str, Any]) -> dict[str, Any]:
         intent = {

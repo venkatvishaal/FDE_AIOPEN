@@ -145,3 +145,9 @@ def test_stored_event_has_no_customer_details() -> None:
         "address": {"line1": "108, Civil Lines", "city": "Mumbai"},
     }
     assert json.loads(_raw_without_pii(event)) == {"ndr_id": "N1", "courier_remark": "no answer"}
+
+
+@pytest.mark.parametrize("text", ["108 Civil Lines", "108,civil   lines", "१०८ Civil-Lines"])
+def test_registered_address_is_masked_however_it_is_punctuated(text: str) -> None:
+    masked = mask_text(f"come to {text} please", {"line1": "108, Civil Lines"}).masked_text
+    assert masked == "come to <ADDR_1> please"

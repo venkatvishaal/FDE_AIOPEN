@@ -228,3 +228,23 @@ def test_conflicting_desk_action_is_refused_with_a_reason(monkeypatch: Any) -> N
         )
     assert r.status_code == 409
     assert "already being returned" in r.json()["detail"]
+
+
+def test_two_agents_cannot_hold_the_same_chat(monkeypatch: Any) -> None:
+    monkeypatch.setenv("DESK_USERS", '{"asha": "asha-pass", "ravi": "ravi-pass", "empty": ""}')
+    state = _setup_desk_env(monkeypatch)
+    from app.main import app
+
+    def takeover(user: str, password: str) -> int:
+        url = "/desk/api/conversations/conv-d1/takeover"
+        return client.post(url, auth=(user, password)).status_code
+
+    with TestClient(app) as client:
+        assert takeover("asha", "asha-pass") == 200
+        assert takeover("ravi", "ravi-pass") == 409
+        assert takeover("desk", "desk-pass-123456") == 409
+        assert takeover("asha", "ravi-pass") == 401
+        assert takeover("empty", "") == 401
+        assert takeover("nobody", "") == 401
+    assert state["conv"]["lock_by"] == "asha"
+    assert state["audits"] == [("desk_takeover", "asha")]

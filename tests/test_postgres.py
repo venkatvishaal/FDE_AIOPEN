@@ -6,17 +6,24 @@ Set TEST_DATABASE_URL to run it. It never reads DATABASE_URL, which may be the l
 from __future__ import annotations
 
 import os
+import time
 import uuid
 from collections.abc import Iterator
+from datetime import timedelta
 from typing import Any
 
+import httpx
 import pytest
 
 from app.agent.scheduler import run_tick
+from app.chat import routes as chat
+from app.clock import now_ist
 from app.config import get_settings
 from app.db import repo
 from app.db.conn import close_pool, get_conn, get_direct_conn
 from app.db.migrate import migrate
+from app.desk.routes import api_takeover
+from app.llm.client import ModelIntent
 from app.outbox.queue import ActionConflict, enqueue
 from app.outbox.writer import process_once
 from app.tms.fake import FakeTMS
@@ -158,3 +165,69 @@ def test_connections_are_reused_and_a_dead_one_is_replaced() -> None:
     with get_direct_conn() as conn:
         conn.execute("SELECT pg_terminate_backend(p) FROM unnest(%s::int[]) AS p", (list(used),))
     assert pid() not in used
+
+
+@pytest.mark.parametrize("expired", [False, True])
+def test_booking_again_after_lost_replies_reuses_the_key(expired: bool) -> None:
+    class LostReplies(FakeTMS):
+        lost = True
+
+        def _execute_write(self, *args: Any) -> tuple[int, dict[str, Any]]:
+            result = super()._execute_write(*args)
+            if self.lost:
+                raise httpx.ReadTimeout("reply lost after the write was applied")
+            return result
+
+    ndr_id, awb = _ids()
+    repo.upsert_ndr_batch([_event(ndr_id, awb)])
+    conv_id, ndr = str(_chat(ndr_id)["id"]), {"ndr_id": ndr_id, "awb": awb}
+    tms = LostReplies()
+    first = enqueue(conv_id, ndr, BOOKING)["intent_id"]
+    for _ in range(1 if expired else 6):
+        process_once(client=tms, clock=lambda: time.time() + 250)
+    if expired:
+        process_once(client=tms, clock=lambda: time.time() + 3600)
+    assert _chat(ndr_id)["outcome"] == "write_failed"
+
+    tms.lost = False
+    assert enqueue(conv_id, ndr, BOOKING, by_desk=True)["intent_id"] == first
+    process_once(client=tms)
+    booked = [e for e in tms.shipments[awb]["timeline"] if e["event"] == "REATTEMPT_SCHEDULED"]
+    assert len(booked) == 1
+    assert _chat(ndr_id)["state"] == "resolved"
+
+
+@pytest.mark.parametrize("event", ["stop", "takeover"])
+def test_a_slow_turn_cannot_undo_a_stop_or_takeover(
+    monkeypatch: pytest.MonkeyPatch, event: str
+) -> None:
+    ndr_id, awb = _ids()
+    repo.upsert_ndr_batch([_event(ndr_id, awb)])
+    conv = _chat(ndr_id)
+    conv_id = str(conv["id"])
+
+    def say(text: str) -> list[str]:
+        reply = chat.post_customer_message(conv["token"], chat.MessageIn(text=text))
+        return [m.text for m in reply.messages]
+
+    class SlowModel:
+        provider = "gemini"
+
+        def classify(self, *_args: Any, **_kwargs: Any) -> ModelIntent:
+            # Lands while the first message is still waiting for the model.
+            if event == "stop":
+                assert len(say("STOP")) == 1
+            else:
+                api_takeover(conv_id, "asha")
+            return ModelIntent(intent="unclear", language="en", confidence=0.1)
+
+    monkeypatch.setattr(chat, "_llm_client", SlowModel)
+    assert say("hmm, what do you mean") == []
+    after = _chat(ndr_id)
+    if event == "stop":
+        assert after["state"] == "opted_out"
+        assert repo.list_messages(conv_id)[-1]["text"].startswith("Understood")
+    else:
+        assert (after["owner"], after["lock_by"]) == ("desk", "asha")
+        assert after["lock_until"] > now_ist() + timedelta(minutes=10)
+        assert say("tomorrow morning") == []
