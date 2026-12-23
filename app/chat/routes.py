@@ -183,7 +183,7 @@ def _load_agent(conv: dict[str, Any], history: list[dict[str, Any]]) -> AgentSta
         awaiting_step_up=bool(saved.get("awaiting_step_up")),
         step_up_passed=bool(saved.get("step_up_passed")),
         in_flight=bool(saved.get("in_flight")) and conv["state"] == "awaiting_confirm",
-        asked_address_again=bool(saved.get("asked_address_again")),
+        asked_again=bool(saved.get("asked_again")),
         decided_by_llm=int(saved.get("model_turns") or 0),
         customer_turns=[m["text"] for m in history if m["author"] == "customer"],
     )
@@ -321,7 +321,7 @@ def post_customer_message(token: str, body: MessageIn) -> MessagesResponse:
                 "partial_slot": agent.partial_slot,
                 "awaiting_step_up": agent.awaiting_step_up,
                 "step_up_passed": agent.step_up_passed,
-                "asked_address_again": agent.asked_address_again,
+                "asked_again": agent.asked_again,
                 "in_flight": in_flight,
                 "model_turns": agent.decided_by_llm,
             },

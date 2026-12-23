@@ -117,9 +117,7 @@ def decide(
 
     if action_type == "reattempt":
         slot = proposal.get("slot")
-        if slot not in SLOT_END_HOUR:
-            return Ask("ask_slot")
-
+        has_slot = slot in SLOT_END_HOUR
         raw_date = proposal.get("date")
         day_offset = proposal.get("day_offset")
         weekday = proposal.get("weekday")
@@ -133,19 +131,23 @@ def decide(
             delta = (target - today).days
             if delta < 0 or delta > 3:
                 return Ask("ask_day_window")
+            if not has_slot:
+                return Ask("ask_slot")
             if target.weekday() == 6:
                 offer = day_instead_of_sunday(target, today)
                 return Ask("sunday_offer", {"next_date": offer.isoformat(), "slot": slot})
             return _book(target, slot, now)
 
         if day_offset is None and weekday is None:
-            return Ask("ask_day")
+            return Ask("ask_day" if has_slot else "ask_slot")
 
         try:
             resolved = resolve(day_offset=day_offset, weekday=weekday, now=now)
         except ValueError:
             return Ask("ask_day_window")
 
+        if not has_slot:
+            return Ask("ask_slot")
         if isinstance(resolved, SundayConflict):
             return Ask(
                 "sunday_offer",

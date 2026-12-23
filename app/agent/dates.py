@@ -40,6 +40,21 @@ def day_instead_of_sunday(sunday: date, today: date) -> date:
     return monday if (monday - today).days <= 3 else sunday - timedelta(days=1)
 
 
+def calendar_date(day: int, month: int | None, today: date) -> date | None:
+    """The next "25 December", or the next 25th when no month was given. None if no such day."""
+    try:
+        if month is None:
+            first = today.replace(day=1)
+            if day < today.day:
+                first = (first + timedelta(days=32)).replace(day=1)
+            return first.replace(day=day)
+        named = date(today.year, month, day)
+        # "2 January" said in December is next year's; one just gone stays past and is refused.
+        return named if (today - named).days < 180 else date(today.year + 1, month, day)
+    except ValueError:
+        return None
+
+
 def resolve(
     *,
     day_offset: int | None = None,

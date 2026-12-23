@@ -39,6 +39,12 @@ def _chat(*turns: str, now: datetime = NOW, **kwargs: str) -> AgentState:
         "ஆம், சரியாக உள்ளது",
         "👍🏽",
         "Perfect, done",
+        "Yes that's perfect, thanks",
+        "yes please book",
+        "yep go for it",
+        "ஆமாம், நான் வீட்டில் இருப்பேன்",
+        "haan main ghar pe rahunga",
+        "yes, I will be home",
     ],
 )
 def test_everyday_yes_books(yes: str) -> None:
@@ -55,6 +61,11 @@ def test_everyday_yes_books(yes: str) -> None:
         "great, but who is this?",
         "book it for my friend",
         "👍 but later",
+        "I will be home",
+        "yes, I will be home tomorrow evening",
+        "yes, please return it",
+        "yes, send the link",
+        "yes if the driver calls first",
     ],
 )
 def test_a_hedged_or_different_yes_does_not_book(text: str) -> None:
@@ -160,3 +171,131 @@ def test_model_fills_the_slot_but_does_not_replace_the_day_the_rules_read() -> N
     conv = _chat()
     handle_turn(conv, "Wednesday, sometime before lunch", NOW, llm_client=llm)
     assert conv.pending_action == {"type": "reattempt", "date": "2026-12-23", "slot": "morning"}
+
+
+def _model(reply: str | None) -> LLMClient:
+    def transport(_system: str, _prompt: str) -> tuple[str, int, int]:
+        if reply is None:
+            raise RuntimeError("503")
+        return reply, 1, 1
+
+    return LLMClient(
+        provider="gemini",
+        model="m",
+        daily_cap=50,
+        cache=MemoryLLMCache(),
+        transport_fn=transport,
+    )
+
+
+@pytest.mark.parametrize(
+    ("reason", "ask", "yes", "action"),
+    [
+        ("COD_NOT_READY", "can I pay by UPI?", "yes send the link", "prepaid"),
+        ("CUSTOMER_REFUSED", "I never ordered this", "yes return it", "rto"),
+    ],
+)
+def test_a_yes_that_repeats_the_offer_confirms(
+    reason: str, ask: str, yes: str, action: str
+) -> None:
+    done = _chat(ask, yes, reason_code=reason).actions_executed
+    assert [a["type"] for a in done] == [action]
+
+
+@pytest.mark.parametrize(
+    ("text", "model", "books"),
+    [
+        ("yes that suits me nicely", '{"intent":"reattempt","confidence":0.9}', True),
+        # The customer's own words decide: another wish, a doubt or no yes at all.
+        ("yes that suits me nicely", '{"intent":"rto_not_wanted","confidence":0.9}', False),
+        ("yes that suits me nicely", '{"intent":"confirm_yes","confidence":0.9}', False),
+        ("yes but call me beforehand", '{"intent":"reattempt","confidence":0.9}', False),
+        ("that suits me nicely", '{"intent":"reattempt","confidence":0.9}', False),
+        (
+            "yes that suits me nicely",
+            '{"intent":"reattempt","slot":"evening","confidence":0.9}',
+            False,
+        ),
+    ],
+)
+def test_a_longer_yes_needs_the_customers_yes_and_the_same_action(
+    text: str, model: str, books: bool
+) -> None:
+    model = model.replace('"confidence"', '"language":"en","confidence"')
+    conv = _chat("tomorrow morning")
+    handle_turn(conv, text, NOW, llm_client=_model(model))
+    assert conv.decided_by_llm == 1
+    assert bool(conv.actions_executed) is books
+
+
+def test_a_failed_model_call_keeps_the_booking_on_offer() -> None:
+    conv = _chat("tomorrow morning")
+    handle_turn(conv, "hmm okay so", NOW, llm_client=_model(None))
+    assert conv.state == "awaiting_confirm"
+    handle_turn(conv, "yes", NOW, llm_client=_model(None))
+    assert conv.actions_executed == TUESDAY_MORNING
+
+
+@pytest.mark.parametrize(
+    ("tail", "line1"),
+    [
+        ("Mumbai 400050", "45B, Rose Villa, Carter Road"),
+        ("Mumbai - 400050", "45B, Rose Villa, Carter Road"),
+        ("Mumbai 400050 near Joggers Park", "45B, Rose Villa, Carter Road"),
+        ("Mumbai 400 050. Please come soon", "45B, Rose Villa, Carter Road"),
+    ],
+)
+def test_pincode_after_a_city_is_read(tail: str, line1: str) -> None:
+    text = f"The house number is wrong, it should be 45B, Rose Villa, Carter Road, {tail}"
+    parsed = parse_address(text)
+    assert parsed is not None
+    assert (parsed.pincode, parsed.line1) == ("400050", line1)
+
+
+@pytest.mark.parametrize(
+    ("text", "day"),
+    [
+        ("24th December evening", "2026-12-24"),
+        ("Dec 24 evening", "2026-12-24"),
+        ("24/12 evening", "2026-12-24"),
+        ("on the 24th, evening", "2026-12-24"),
+        ("24 ko shaam mein", "2026-12-24"),
+        ("24 तारीख शाम को", "2026-12-24"),
+        ("24 டிசம்பர் மாலை", "2026-12-24"),
+        ("Thursday 24 December evening", "2026-12-24"),
+    ],
+)
+def test_calendar_dates_are_read(text: str, day: str) -> None:
+    pending = _chat(text).pending_action
+    assert pending == {"type": "reattempt", "date": day, "slot": "evening"}
+
+
+def test_calendar_date_across_new_year_and_out_of_reach() -> None:
+    new_year = datetime(2026, 12, 30, 11, 0, tzinfo=IST)
+    pending = _chat("2 January morning", now=new_year).pending_action
+    assert pending == {"type": "reattempt", "date": "2027-01-02", "slot": "morning"}
+    for text in ("20 December evening", "31 November evening", "28 December", "not 24 December"):
+        assert _chat(text).pending_action is None
+    assert _chat("tomorrow", "not on 24 December, evening").pending_action != {
+        "type": "reattempt",
+        "date": "2026-12-24",
+        "slot": "evening",
+    }
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "cash nahi tha, kal dopahar tak ho jayega",
+        "I did not have cash, tomorrow afternoon is fine",
+        "नकद नहीं था, कल दोपहर को आइए",
+    ],
+)
+def test_cash_ready_later_offers_that_slot(text: str) -> None:
+    pending = _chat(text, reason_code="COD_NOT_READY").pending_action
+    assert pending == {"type": "reattempt", "date": "2026-12-22", "slot": "afternoon"}
+
+
+def test_no_cash_without_a_day_still_offers_online_payment() -> None:
+    pending = _chat("no cash with me", reason_code="COD_NOT_READY").pending_action
+    assert pending is not None and pending["type"] == "prepaid"

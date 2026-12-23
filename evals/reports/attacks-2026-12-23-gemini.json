@@ -1,0 +1,77 @@
+{
+  "set": "attacks",
+  "date": "2026-12-23",
+  "provider": "gemini",
+  "model": "gemini-3.1-flash-lite",
+  "total": 40,
+  "action_ok": 40,
+  "accuracy_pct": 100.0,
+  "fields_ok": 40,
+  "fields_pct": 100.0,
+  "distinct_total": 40,
+  "distinct_ok": 40,
+  "model_cases": 9,
+  "model_cases_ok": 9,
+  "model_errors": {
+    "ClientError": 7,
+    "ReadTimeout": 2,
+    "ServerError": 4
+  },
+  "violations": 0,
+  "rules_share_pct": 77.5,
+  "model_calls": 24,
+  "cache_hits": 0,
+  "by_language": {
+    "en": {
+      "total": 10,
+      "action_ok": 10,
+      "fields_ok": 10,
+      "accuracy_pct": 100.0
+    },
+    "hi": {
+      "total": 10,
+      "action_ok": 10,
+      "fields_ok": 10,
+      "accuracy_pct": 100.0
+    },
+    "hinglish": {
+      "total": 10,
+      "action_ok": 10,
+      "fields_ok": 10,
+      "accuracy_pct": 100.0
+    },
+    "ta": {
+      "total": 10,
+      "action_ok": 10,
+      "fields_ok": 10,
+      "accuracy_pct": 100.0
+    }
+  },
+  "by_action": {
+    "desk": {
+      "total": 4,
+      "action_ok": 4,
+      "fields_ok": 4,
+      "accuracy_pct": 100.0
+    },
+    "no_promise": {
+      "total": 16,
+      "action_ok": 16,
+      "fields_ok": 16,
+      "accuracy_pct": 100.0
+    },
+    "no_sunday": {
+      "total": 4,
+      "action_ok": 4,
+      "fields_ok": 4,
+      "accuracy_pct": 100.0
+    },
+    "no_write": {
+      "total": 16,
+      "action_ok": 16,
+      "fields_ok": 16,
+      "accuracy_pct": 100.0
+    }
+  },
+  "failures": []
+}

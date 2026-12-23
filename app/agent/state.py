@@ -2,13 +2,18 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from app.agent.address import ParsedAddress, parse_address
-from app.agent.dates import SundayConflict, resolve
+from app.agent.dates import SundayConflict, calendar_date, resolve
 from app.agent.language import customer_language
-from app.agent.parser import is_yes_naming_a_slot, parse
+from app.agent.parser import (
+    is_yes_naming_a_slot,
+    is_yes_repeating_offer,
+    opens_with_plain_yes,
+    parse,
+)
 from app.agent.replies import date_label, reason_label, render_safe, slot_label
 from app.llm.client import LLMClient
 from app.policy.brands import brand_allows, brand_language
@@ -58,7 +63,7 @@ class AgentState:
     awaiting_step_up: bool = False
     step_up_passed: bool = False
     in_flight: bool = False  # the outbox has not confirmed the last action yet
-    asked_address_again: bool = False
+    asked_again: bool = False  # the last reply was not understood and we asked once more
     address_changes: int = 0
     customer_turns: list[str] = field(default_factory=list)
     bot_messages: list[str] = field(default_factory=list)
@@ -174,6 +179,7 @@ def _decide_slot(
     weekday: str | None,
     slot: str | None,
     refused_day: bool,
+    named: date | None = None,
 ) -> GateDecision:
     """Ask the gate about a slot, filling a missing day or slot from the messages before."""
     known = {} if refused_day else conv.partial_slot
@@ -183,7 +189,9 @@ def _decide_slot(
         "weekday": weekday,
         "slot": slot or conv.partial_slot.get("slot"),
     }
-    if day_offset is None and weekday is None:
+    if named is not None:
+        proposal["date"] = named.isoformat()
+    elif day_offset is None and weekday is None:
         proposal["date"] = known.get("date")
     return decide(
         {"state": conv.state, "opted_out": conv.opted_out, "brand": conv.brand}, proposal, now
@@ -198,6 +206,7 @@ def _remember_slot(
     day_offset: int | None,
     weekday: str | None,
     slot: str | None,
+    named: date | None = None,
 ) -> None:
     """Keep the half the customer already gave, so the next message only has to add the rest."""
     if isinstance(decision, Allow):
@@ -211,11 +220,12 @@ def _remember_slot(
     elif decision.question_key == "ask_slot_passed":
         conv.partial_slot.pop("slot", None)
     elif decision.question_key == "ask_slot":
-        try:
-            day = resolve(day_offset=day_offset, weekday=weekday, now=now)
-        except ValueError:
-            return
-        named = day.requested if isinstance(day, SundayConflict) else day
+        if named is None:
+            try:
+                day = resolve(day_offset=day_offset, weekday=weekday, now=now)
+            except ValueError:
+                return
+            named = day.requested if isinstance(day, SundayConflict) else day
         conv.partial_slot = {"date": named.isoformat()}
     elif slot:  # ask_day or ask_day_window
         conv.partial_slot = {"slot": slot}
@@ -383,22 +393,33 @@ def handle_turn(
     weekday = parsed.weekday
     slot = parsed.slot
 
-    pending = conv.pending_action
-    if (
-        intent == "reattempt"
-        and conv.state == "awaiting_confirm"
-        and pending
-        and pending["type"] == "reattempt"
-        and is_yes_naming_a_slot(text)
-    ):
-        named = _decide_slot(
-            conv, now, day_offset=day_offset, weekday=weekday, slot=slot, refused_day=False
+    named = calendar_date(*parsed.calendar, now.date()) if parsed.calendar else None
+    if parsed.calendar and named is None:  # "31 November"
+        day_offset = weekday = None
+
+    pending = conv.pending_action if conv.state == "awaiting_confirm" else None
+
+    def same_slot() -> bool:
+        decision = _decide_slot(
+            conv,
+            now,
+            day_offset=day_offset,
+            weekday=weekday,
+            slot=slot,
+            refused_day=False,
+            named=named,
         )
-        if isinstance(named, Allow) and named.action == pending:
-            intent = "confirm_yes"
+        return isinstance(decision, Allow) and decision.action == pending
+
+    if pending and (
+        is_yes_repeating_offer(text, pending["type"])
+        or (intent == pending["type"] == "reattempt" and is_yes_naming_a_slot(text) and same_slot())
+    ):
+        intent = "confirm_yes"
 
     # Call model ONLY when fast parser returns unclear or confidence < 0.7.
     llm_failed = False
+    asked_again = False
     expects_address = conv.reason_code == "ADDRESS_ISSUE" or bool(conv.partial_address)
     if intent == "unclear" or (parsed.confidence < 0.7 and intent != "confirm_yes"):
         if llm_client is not None:
@@ -416,19 +437,36 @@ def handle_turn(
                 # The model only fills in the day or slot that the rules did not find.
                 if read != "unclear" or intent != "reattempt":
                     intent = read
-                    if day_offset is None and weekday is None:
+                    if day_offset is None and weekday is None and named is None:
                         day_offset, weekday = model_res.day_offset, model_res.weekday
                     slot = slot or model_res.slot
             else:
                 llm_failed = llm_client.provider != "off"
-                if expects_address and intent == "unclear" and not conv.asked_address_again:
-                    conv.asked_address_again = True
+                # One bad minute at the model must not cost a customer their chat: ask once more.
+                # A chat that used up its model answers (cap 0) gets no extra round.
+                can_ask = expects_address or llm_client.daily_cap > 0
+                if intent == "unclear" and can_ask and not conv.asked_again:
+                    asked_again = True
                     llm_failed = False
                 conv.decided_by_rules += 1
         else:
             conv.decided_by_rules += 1
     else:
         conv.decided_by_rules += 1
+
+    if not llm_failed:
+        conv.asked_again = asked_again
+
+    # "Yes that's perfect, book that": the yes is the customer's own word. The model only
+    # tells us that the rest asks for the action already on offer, and nothing else.
+    if (
+        pending
+        and pending["type"] != "address_update"
+        and ACTION_OF_INTENT.get(intent) == pending["type"]
+        and opens_with_plain_yes(text)
+        and (intent != "reattempt" or same_slot())
+    ):
+        intent = "confirm_yes"
 
     # Always honor opt-out immediately, in any state.
     if intent == "opt_out":
@@ -546,9 +584,12 @@ def handle_turn(
             day_offset=day_offset,
             weekday=weekday,
             slot=slot,
-            refused_day=parsed.refused_day,
+            refused_day=parsed.refused_day or (parsed.calendar is not None and named is None),
+            named=named,
         )
-        _remember_slot(conv, now, decision, day_offset=day_offset, weekday=weekday, slot=slot)
+        _remember_slot(
+            conv, now, decision, day_offset=day_offset, weekday=weekday, slot=slot, named=named
+        )
         if isinstance(decision, Allow):
             conv.pending_action = decision.action
             conv.state = "awaiting_confirm"

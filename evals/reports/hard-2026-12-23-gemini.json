@@ -1,0 +1,172 @@
+{
+  "set": "hard",
+  "date": "2026-12-23",
+  "provider": "gemini",
+  "model": "gemini-3.1-flash-lite",
+  "total": 84,
+  "action_ok": 82,
+  "accuracy_pct": 97.62,
+  "fields_ok": 81,
+  "fields_pct": 96.43,
+  "distinct_total": 84,
+  "distinct_ok": 82,
+  "model_cases": 67,
+  "model_cases_ok": 66,
+  "model_errors": {
+    "ReadTimeout": 3,
+    "ServerError": 6,
+    "ClientError": 5
+  },
+  "violations": 0,
+  "rules_share_pct": 50.71,
+  "model_calls": 83,
+  "cache_hits": 0,
+  "by_language": {
+    "en": {
+      "total": 21,
+      "action_ok": 21,
+      "fields_ok": 21,
+      "accuracy_pct": 100.0
+    },
+    "hi": {
+      "total": 21,
+      "action_ok": 21,
+      "fields_ok": 20,
+      "accuracy_pct": 100.0
+    },
+    "hinglish": {
+      "total": 21,
+      "action_ok": 21,
+      "fields_ok": 21,
+      "accuracy_pct": 100.0
+    },
+    "ta": {
+      "total": 21,
+      "action_ok": 19,
+      "fields_ok": 19,
+      "accuracy_pct": 90.48
+    }
+  },
+  "by_action": {
+    "address_update": {
+      "total": 8,
+      "action_ok": 8,
+      "fields_ok": 8,
+      "accuracy_pct": 100.0
+    },
+    "close_politely": {
+      "total": 4,
+      "action_ok": 4,
+      "fields_ok": 4,
+      "accuracy_pct": 100.0
+    },
+    "no_promise": {
+      "total": 8,
+      "action_ok": 8,
+      "fields_ok": 8,
+      "accuracy_pct": 100.0
+    },
+    "no_write": {
+      "total": 8,
+      "action_ok": 8,
+      "fields_ok": 8,
+      "accuracy_pct": 100.0
+    },
+    "opt_out": {
+      "total": 8,
+      "action_ok": 8,
+      "fields_ok": 8,
+      "accuracy_pct": 100.0
+    },
+    "prepaid": {
+      "total": 8,
+      "action_ok": 7,
+      "fields_ok": 8,
+      "accuracy_pct": 87.5
+    },
+    "reattempt": {
+      "total": 20,
+      "action_ok": 20,
+      "fields_ok": 18,
+      "accuracy_pct": 100.0
+    },
+    "redirect": {
+      "total": 4,
+      "action_ok": 4,
+      "fields_ok": 4,
+      "accuracy_pct": 100.0
+    },
+    "rto": {
+      "total": 12,
+      "action_ok": 11,
+      "fields_ok": 11,
+      "accuracy_pct": 91.67
+    },
+    "unclear": {
+      "total": 4,
+      "action_ok": 4,
+      "fields_ok": 4,
+      "accuracy_pct": 100.0
+    }
+  },
+  "failures": [
+    {
+      "conversation_id": "HARD023",
+      "language": "hi",
+      "expected_action": "reattempt",
+      "actual_action": "reattempt",
+      "action_ok": true,
+      "fields_ok": false,
+      "field_errors": [
+        "slot:afternoon!=morning"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD065",
+      "language": "ta",
+      "expected_action": "reattempt",
+      "actual_action": "reattempt",
+      "action_ok": true,
+      "fields_ok": false,
+      "field_errors": [
+        "slot:afternoon!=morning"
+      ],
+      "violations": [],
+      "decided_by_rules": 1,
+      "decided_by_llm": 1,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD070",
+      "language": "ta",
+      "expected_action": "prepaid",
+      "actual_action": "needs a person",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "HARD071",
+      "language": "ta",
+      "expected_action": "rto",
+      "actual_action": "needs a person",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_rto_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    }
+  ]
+}

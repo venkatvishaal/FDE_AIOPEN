@@ -3,6 +3,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from app.policy.hijack import CITY_PINCODE_PREFIX
+
 # Strip leading phrases ("Address wrong.", "my new address is") before the street address.
 _PREFIX_RE = re.compile(
     r"^(?:(?:"
@@ -11,12 +13,12 @@ _PREFIX_RE = re.compile(
     r"|(?:(?:the|my|mera)\s+)?(?:new|correct|full|naya|sahi)\s+(?:address|pata)(?:\s+(?:is|hai))?\b"
     r"|(?:(?:the|my)\s+)?address\s+is\b(?!\s+(?:correct|right|same|fine|ok|sahi)\b)(?=.*\d)"
     r"|address\s*[:\-]"
-    r"|house no is missing\b"
+    r"|(?:(?:the|my)\s+)?(?:house|flat|door)\s+(?:no|number)\s+is\s+(?:missing|wrong|incorrect)\b"
     r"|ghar ka number missing tha\b"
     r"|pata galat(?:\s+hai)?\b"
     r"|पता गलत है|नया पता|घर का नंबर नहीं था"
     r"|முகவரி தவறு|புதிய முகவரி"
-    r")[\s.,:;!।\-]*(?:it is\s+)?)+",
+    r")[\s.,:;!।\-]*(?:it(?:'s|\s+is|\s+should\s+be)\s+)?)+",
     re.IGNORECASE,
 )
 
@@ -30,6 +32,13 @@ _PINCODE_LABELLED_RE = re.compile(
     r",?\s*(?:pincode|pin\s*code|pin|पिनकोड|पिन\s*कोड|பின்கோடு)"
     r"(?:\s+(?:is|hai|है))?\s*[:\-]?\s*(\d{4,6})(?!\d)",
     re.IGNORECASE,
+)
+# No label: "Mumbai 400050" or "Pune - 411045", at the end of a sentence or of the message.
+_PINCODE_PLAIN_RE = re.compile(r"[\s,\-–]+([1-9]\d{2}\s?\d{3})(?=\s*(?:$|[.,!।\n]))")
+_CITY = rf"[\s,]+(?:{'|'.join(CITY_PINCODE_PREFIX)}|bangalore|new\s+delhi)"
+_CITY_TAIL_RE = re.compile(rf"{_CITY}[\s,\-–]*$", re.IGNORECASE)
+_PINCODE_AFTER_CITY_RE = re.compile(
+    rf"{_CITY}[\s,\-–]+([1-9]\d{{2}}\s?\d{{3}})(?!\d)", re.IGNORECASE
 )
 _BARE_PINCODE_TAIL_RE = re.compile(r",\s*(\d{4,6})\s*[।.]?\s*$")
 
@@ -127,15 +136,19 @@ def _drop_spoken_lead_in(line1: str) -> str:
 
 
 def _cut_after_pincode(body: str) -> tuple[str, str] | None:
-    """Split at a labelled pincode. Later sentences go; a landmark right after it stays."""
-    pin = _PINCODE_LABELLED_RE.search(body)
+    """Split at the pincode. Later sentences go; a landmark right after it stays."""
+    pin = (
+        _PINCODE_LABELLED_RE.search(body)
+        or _PINCODE_AFTER_CITY_RE.search(body)
+        or _PINCODE_PLAIN_RE.search(body)
+    )
     if not pin:
         return None
-    landmark = re.match(r"\s*,[^,.।!?]+", body[pin.end() :])
+    landmark = re.match(r"\s*,?[^,.।!?]+", body[pin.end() :])
     keep = (
         landmark[0] if landmark and any(p.search(landmark[0]) for p in _LANDMARK_PATTERNS) else ""
     )
-    return body[: pin.start()].strip() + keep, pin.group(1)
+    return body[: pin.start()].strip() + keep, re.sub(r"\s", "", pin.group(1))
 
 
 def parse_address(text: str) -> ParsedAddress | None:
@@ -197,6 +210,9 @@ def parse_address(text: str) -> ParsedAddress | None:
             body = body[: bare_m.start()].strip()
         elif cut := _cut_after_pincode(body):
             body, pincode = cut
+
+    if pincode:  # the TMS takes the city as its own field
+        body = _CITY_TAIL_RE.sub("", body)
 
     landmark: str | None = None
     for pat in _LANDMARK_PATTERNS:

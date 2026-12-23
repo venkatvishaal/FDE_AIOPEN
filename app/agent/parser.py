@@ -32,7 +32,8 @@ class ParseResult(BaseModel):
     day_offset: Literal[0, 1, 2, 3] | None = None
     weekday: Weekday | None = None
     slot: Slot | None = None
-    # "not tomorrow" or "25 December": a day from an earlier message no longer counts
+    calendar: tuple[int, int | None] | None = None  # day and month of "25 December"
+    # "not tomorrow": a day from an earlier message no longer counts
     refused_day: bool = False
     confidence: float = Field(ge=0.0, le=1.0)
 
@@ -125,17 +126,22 @@ _RTO_NOT_ORDERED_RE = re.compile(
 _RTO_NOT_WANTED_RE = re.compile(
     r"(?:\b(?:don't want it|do not want it|no longer want|not wanted|"
     r"nahi chahiye|wapas le jao|return it|cancel\s+(?:it|order|karo))\b|"
-    r"अब\s*नहीं\s*चाहिए|वापस\s*ले\s*जाइए|रद्द\s*कीजिए|"
+    r"अब\s*नहीं\s*चाहिए|वापस\s*ले\s*जा(?:इए|ओ)|रद्द\s*कीजिए|"
     r"இனி\s*வேண்டாம்|திருப்பி\s*அனுப்புங்கள்|ரத்து\s*செய்யுங்கள்)",
     re.IGNORECASE,
 )
 
 _PREPAID_RE = re.compile(
     r"(?:\b(?:prepaid|pay\s*online|online\s*pay|upi|payment\s*link|upi\s*link|"
-    r"card\s*se|gpay|phonepe|paytm|cash\s*nahi|no\s*cash|did\s*not\s*have\s*cash|"
-    r"didn't\s*have\s*cash)\b|"
-    r"ऑनलाइन\s*भुगतान|नकद\s*नहीं|पेमेंट\s*लिंक|यूपीआई|"
-    r"ஆன்லைனில்\s*செலுத்த|பணம்\s*இல்லை|யூபிஐ)",
+    r"card\s*se|gpay|phonepe|paytm)\b|"
+    r"ऑनलाइन\s*भुगतान|पेमेंट\s*लिंक|यूपीआई|"
+    r"ஆன்லைனில்\s*செலுத்த|யூபிஐ)",
+    re.IGNORECASE,
+)
+_NO_CASH_RE = re.compile(
+    r"(?:\b(?:cash\s*nahi|no\s*cash|(?:did\s*not|didn't|do\s*not|don't)\s*have\s*(?:the\s+)?cash|"
+    r"cash\s+(?:was|is)\s*(?:not|n't)\s+ready)\b|"
+    r"नकद\s*नहीं|பணம்\s*இல்லை)",
     re.IGNORECASE,
 )
 
@@ -160,21 +166,70 @@ _DAY_PATTERNS: list[tuple[re.Pattern[str], Literal[0, 1, 2, 3]]] = [
 ]
 
 _SLOT_PATTERNS: list[tuple[re.Pattern[str], Slot]] = [
-    (re.compile(r"\b(?:morning|subah|subha|mrng)\b|सुबह|காலை", re.IGNORECASE), "morning"),
     (
-        re.compile(r"\b(?:afternoon|dopahar|dopehar|aftn)\b|दोपहर|மதியம்", re.IGNORECASE),
+        re.compile(
+            r"\b(?:morning|subah|subha|mrng|before\s+(?:lunch|noon))\b|सुबह|காலை"
+            r"|दोपहर\s*(?:के\s*खाने\s*)?से\s*पहले",
+            re.IGNORECASE,
+        ),
+        "morning",
+    ),
+    (
+        re.compile(r"\b(?:afternoon|noon|dopahar|dopehar|aftn)\b|दोपहर|மதியம்", re.IGNORECASE),
         "afternoon",
     ),
     (re.compile(r"\b(?:evening|shaam|sham|eve)\b|शाम|மாலை", re.IGNORECASE), "evening"),
 ]
 
-# shortcut: calendar dates are spotted, not read; the agent asks for a day instead.
-# Read them if customers often write dates.
-_CALENDAR_DATE_RE = re.compile(
-    r"\b\d{1,2}\s*(?:st|nd|rd|th|tarikh|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)\b"
-    r"|\b\d{1,2}[/-]\d{1,2}\b|\d{1,2}\s*(?:तारीख|दिसंबर|जनवरी|தேதி|டிசம்பர்|ஜனவரி)",
-    re.IGNORECASE,
+_MONTHS: list[str] = [
+    r"jan(?:uary)?|जनवरी|ஜனவரி",
+    r"feb(?:ruary)?|फरवरी|பிப்ரவரி",
+    r"mar(?:ch)?|मार्च|மார்ச்",
+    r"apr(?:il)?|अप्रैल|ஏப்ரல்",
+    r"may|मई|மே",
+    r"june?|जून|ஜூன்",
+    r"july?|जुलाई|ஜூலை",
+    r"aug(?:ust)?|अगस्त|ஆகஸ்ட்",
+    r"sept?(?:ember)?|सितंबर|செப்டம்பர்",
+    r"oct(?:ober)?|अक्टूबर|அக்டோபர்",
+    r"nov(?:ember)?|नवंबर|நவம்பர்",
+    r"dec(?:ember)?|दिसंबर|டிசம்பர்",
+]
+_MONTH = "|".join(_MONTHS)
+_NOT_BEFORE = r"(?<!not )(?<!not on )(?<!not on the )(?<!not the )"
+_DATE_RES = (
+    re.compile(
+        rf"{_NOT_BEFORE}\b(?P<d>\d{{1,2}})\s*(?:st|nd|rd|th)?\s*(?:of\s+)?(?P<m>{_MONTH})(?!\w)",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        rf"{_NOT_BEFORE}\b(?P<m>{_MONTH})\s*(?P<d>\d{{1,2}})(?:st|nd|rd|th)?\b", re.IGNORECASE
+    ),
+    re.compile(rf"{_NOT_BEFORE}(?<![\d/])(?!24/7)(?P<d>\d{{1,2}})[/-](?P<n>\d{{1,2}})(?!\d)"),
+    # "2nd time" and "5th floor" are not dates.
+    re.compile(
+        rf"{_NOT_BEFORE}\b(?P<d>\d{{1,2}})\s*(?:(?:st|nd|rd|th)\b"
+        r"(?!\s*(?:time|attempt|day|week|floor|main|cross|street|block|phase|stage|house|order))"
+        r"|(?:tarikh|ko)\b|तारीख|தேதி)",
+        re.IGNORECASE,
+    ),
 )
+
+
+def read_calendar_date(text: str) -> tuple[int, int | None] | None:
+    """Day and month of a date like "25 December", "25/12" or "the 25th"."""
+    for pattern in _DATE_RES:
+        if found := pattern.search(text):
+            parts = found.groupdict()
+            month = int(parts["n"]) if parts.get("n") else None
+            if name := parts.get("m"):
+                month = next(
+                    i for i, m in enumerate(_MONTHS, 1) if re.fullmatch(m, name, re.IGNORECASE)
+                )
+            return int(parts["d"]), month
+    return None
+
+
 _WEEKDAY_PATTERNS: list[tuple[re.Pattern[str], Weekday]] = [
     (re.compile(r"\b(?:monday|mon|somwar|somvaar)\b|सोमवार|திங்கள்", re.IGNORECASE), "mon"),
     (re.compile(r"\b(?:tuesday|tue|mangalwar)\b|मंगलवार|செவ்வாய்", re.IGNORECASE), "tue"),
@@ -191,11 +246,12 @@ _YES = (
     r"haan|han|haa|yes|yep|yeah|ok|okay|sahi|theek|thik|confirm|confirmed|ji|sure|correct|"
     r"ஆம்|சரி|हाँ|हां|जी|ठीक|सही"
 )
-_YES_FILLER = r"hai|है|please|pls|bhai|bhaiya|thanks"
+_YES_FILLER = r"hai|है|please|pls|bhai|bhaiya|thanks|thank\s+you"
 # Everyday ways to agree. Still an allowlist: one word outside it and the message is not a yes.
 _YES_MORE = (
-    r"(?:please\s+)?(?:book|send|deliver|do|confirm)\s+it|go\s+ahead|done|perfect|great|bilkul|"
-    r"(?:that|this|it)(?:'s|\s+is)?\s+(?:right|fine|good|ok|okay|correct|works)|right|fine|"
+    r"(?:please\s+)?(?:book|send|deliver|do|confirm)\s+it|book|go\s+(?:ahead|for\s+it)|sounds\s+good|done|"
+    r"perfect|great|bilkul|"
+    r"(?:that|this|it)(?:'s|\s+is)?\s+(?:right|fine|good|great|perfect|ok|okay|correct|works)|right|fine|"
     r"(?:that|this)(?:'s|\s+is)\s+my\s+address|(?:address|pata|पता|முகவரி)|"
     r"(?:book\s+)?kar\s+(?:do|dijiye|dein)|bhej\s+(?:do|dijiye)|chalega|"
     r"(?:बुक\s+)?कर\s+(?:दो|दीजिए)|भेज\s+(?:दो|दीजिए)|बिल्कुल|चलेगा|"
@@ -351,25 +407,37 @@ def parse(text: str, lang: str = "en") -> ParseResult:
     # 8. Prepaid switch
     if _PREPAID_RE.search(cleaned):
         return ParseResult(intent="prepaid", confidence=0.94)
+    if _NO_CASH_RE.search(cleaned):
+        # "No cash then, I will have it tomorrow afternoon" asks for a slot, not for a link.
+        clauses = re.split(r"[,.;!।\n]|\b(?:but|lekin|par)\b|लेकिन|ஆனால்", cleaned)
+        later = " ".join(c for c in clauses if not _NO_CASH_RE.search(c))
+        if not (any(_extract_day_weekday_slot(later)[:2]) or read_calendar_date(later)):
+            return ParseResult(intent="prepaid", confidence=0.94)
+        cleaned = later
 
     # 9. Reattempt date / weekday / slot
+    calendar = read_calendar_date(cleaned)
     day_offset, weekday, slot = _extract_day_weekday_slot(cleaned)
-    if (day_offset is not None or weekday is not None) and slot is not None:
+    if calendar:  # "Friday 25 December": the date is the exact one
+        day_offset, weekday = None, None
+    names_day = calendar is not None or day_offset is not None or weekday is not None
+    if names_day and slot is not None:
         return ParseResult(
             intent="reattempt",
             day_offset=day_offset,
             weekday=weekday,
             slot=slot,
+            calendar=calendar,
             confidence=0.96,
         )
-    if day_offset is not None or weekday is not None or slot is not None:
+    if names_day or slot is not None:
         return ParseResult(
             intent="reattempt",
             day_offset=day_offset,
             weekday=weekday,
             slot=slot,
-            refused_day=bool(_CALENDAR_DATE_RE.search(cleaned))
-            or any(p.search(refused_text) for p, _ in _DAY_PATTERNS + _WEEKDAY_PATTERNS),
+            calendar=calendar,
+            refused_day=any(p.search(refused_text) for p, _ in _DAY_PATTERNS + _WEEKDAY_PATTERNS),
             confidence=0.65,
         )
 
@@ -392,6 +460,49 @@ def is_yes_naming_a_slot(text: str) -> bool:
         text = pattern.sub(" ", text)
     text = re.sub(r"\b(?:is|in\s+the|at|ko|mein|me)\b", " ", text, flags=re.IGNORECASE)
     return bool(re.match(rf"\s*(?:{_YES})\b", text, re.IGNORECASE)) and is_confirm_yes(text)
+
+
+# A longer yes: it must open with a plain yes and carry no doubt, question or other wish.
+_OPENS_WITH_YES_RE = re.compile(
+    r"^\W*(?:yes|yep|yeah|yup|haan|haa|ji\s+haan|हाँ|हां|जी\s+हाँ|जी\s+हां|ஆம்|ஆமா|ஆமாம்)(?![\w\u0900-\u097f])",
+    re.IGNORECASE,
+)
+_DOUBT_RE = re.compile(
+    r"[?]|n't\b|\b(?:but|not|no|never|wait|cancel|later|change|instead|unless|only\s+if|if|who|why|"
+    r"what|when|how|which|maybe|lekin|magar|par|nahi|nahin|mat|ruko|baad|badlo|agar|kya|kaun|kab)\b|"
+    r"लेकिन|मगर|नहीं|मत|रुको|रुकिए|बाद|अगर|क्या|कौन|कब|शायद|"
+    r"ஆனால்|வேண்டாம்|இல்லை|பிறகு|அப்புறம்|யார்|எப்போ|ஏன்",
+    re.IGNORECASE,
+)
+# Words that only repeat the offer. "Yes, return it" agrees to a return and to nothing else.
+_ECHO = {
+    "reattempt": r"(?:please\s+)?(?:re-?schedule|deliver|come|aa\s+jao|bhej\s+dijiye)(?:\s+it)?|"
+    r"i(?:'ll|\s+will)\s+be\s+(?:at\s+)?home|(?:main\s+)?ghar\s+(?:pe|par)\s+(?:rahunga|rahungi|hoon)|"
+    r"(?:मैं\s+)?घर\s+(?:पर|पे)\s+रहू[ँं]ग[ाी]|(?:நான்\s+)?வீட்டில்\s+இருப்பேன்",
+    "prepaid": r"(?:send|share|bhejo|bhej\s+do)(?:\s+me)?(?:\s+the)?(?:\s+payment)?\s+link|"
+    r"(?:the\s+)?(?:payment\s+)?link\s+(?:bhejo|bhej\s+do|bhejiye)|"
+    r"(?:i\s+will\s+|i'll\s+)?pay\s+(?:online|by\s+upi)|switch(?:\s+it)?|लिंक\s+भेज(?:ो|िए|\s+दो)",
+    "rto": r"(?:please\s+)?(?:return|cancel|take)\s+(?:it|the\s+order)(?:\s+back)?|return|"
+    r"wapas\s+(?:le\s+jao|bhej\s+do|kar\s+do)|वापस\s+(?:ले\s+जा(?:ओ|इए)|भेज\s+दो|कर\s+दो)|"
+    r"திருப்பி\s+அனுப்புங்கள்",
+    "address_update": r"(?:please\s+)?update\s+(?:it|the\s+address)",
+}
+
+
+def opens_with_plain_yes(text: str) -> bool:
+    """A yes the customer wrote, with no "but", "not" or question after it."""
+    text = text.replace("’", "'")
+    return bool(_OPENS_WITH_YES_RE.search(text)) and not _DOUBT_RE.search(text)
+
+
+def is_yes_repeating_offer(text: str, action_type: str) -> bool:
+    """ "Yes, send the link" to an online payment offer: a yes once the offer's words are out."""
+    echo = _ECHO.get(action_type)
+    if not echo or not _OPENS_WITH_YES_RE.search(text):
+        return False
+    return is_confirm_yes(
+        re.sub(rf"(?<!\w)(?:{echo})(?!\w)", " ", text.replace("’", "'"), flags=re.IGNORECASE)
+    )
 
 
 def is_confirm_no(text: str) -> bool:

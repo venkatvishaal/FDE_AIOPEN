@@ -53,7 +53,7 @@ def test_health_reports_tms_degraded(monkeypatch: Any) -> None:
         set_tms_status("ok")
 
 
-def test_model_invalid_json_retries_once_then_hands_to_desk() -> None:
+def test_failing_model_asks_once_more_then_hands_to_desk() -> None:
     calls = [0]
 
     def bad_json(_sys: str, _prompt: str) -> tuple[str, int, int]:
@@ -77,8 +77,13 @@ def test_model_invalid_json_retries_once_then_hands_to_desk() -> None:
     now = datetime(2026, 12, 21, 11, 0, tzinfo=IST)
     replies = handle_turn(conv, "zzzxxyy totally ambiguous utterance", now, llm_client=llm)
 
-    # Retried once (2 attempts total), then handed to desk ("needs a person")
+    # Each message retries the model once. The first failure asks again, the second hands over.
     assert calls[0] == 2
+    assert conv.state == "awaiting_reply"
+    assert len(replies) == 1
+
+    replies = handle_turn(conv, "qqwwee still ambiguous", now, llm_client=llm)
+    assert calls[0] == 4
     assert conv.state == "desk"
     assert conv.outcome == "needs a person"
     assert len(replies) == 1
