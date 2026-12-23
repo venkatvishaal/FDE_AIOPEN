@@ -1,8 +1,8 @@
 """Two hooks for the brief's test customers: start a chat for a shipment, send it a message.
 
 They run the same agent, policy gate, signed outbox and writer as the customer chat, but against the
-TMS key in the request. Nothing is stored in the database and no action enters the main outbox,
-whose background writer would send it with our own key.
+TMS key in the request. No action enters the main outbox, whose background writer would send it with
+our own key. The desk gets a copy of each chat (app/chat/eval_store.py) and can take it over.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 from functools import lru_cache
 from typing import Any
 
@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field
 from app.agent.parser import parse, pick_language
 from app.agent.replies import confirmed_text, first_message, render_safe
 from app.agent.state import AgentState, handle_turn
-from app.chat import routes
+from app.chat import eval_store, routes
 from app.clock import now_ist
 from app.config import get_settings
 from app.outbox.memory import MemoryOutboxStore
@@ -37,8 +37,8 @@ from app.tms.bucket import WindowBucket
 from app.tms.client import TMSClient
 from app.tms.paths import SANDBOX_PHONE
 
-# shortcut: chats live in one process and the oldest go first; store them if the app gets a
-# second instance or test runs must survive a restart.
+# shortcut: the agent's memory lives in one process and the oldest chats go first; load it from the
+# stored copy if the app gets a second instance or test runs must survive a restart.
 MAX_KEPT = 500
 WRITE_DEADLINE_SEC = 60.0
 
@@ -90,6 +90,7 @@ class _Chat:
     ndr: dict[str, Any]
     agent: AgentState
     opening: str
+    desk_seen: int = 0  # desk replies already passed on
 
 
 _guard = threading.Lock()
@@ -160,6 +161,8 @@ def _new_agent(ndr: dict[str, Any]) -> AgentState:
         awb_last4=str(ndr["awb"])[-4:],
         phone_last4=_phone(ndr)[-4:],
         city=city,
+        # Every parcel the sandbox creates has this number, so its last digits identify nobody.
+        step_up_passed=_phone(ndr).endswith(SANDBOX_PHONE),
     )
 
 
@@ -192,6 +195,8 @@ def start_conversation(body: StartIn) -> StartOut:
             chat = _Chat(tenant, parcel, ndr, agent, opening)
             parcel.chat_id = str(uuid.uuid4())
             _keep(_chats, parcel.chat_id, chat)
+            greeting = [] if _stopped(chat) else [("bot", opening, now_ist())]
+            eval_store.save(parcel.chat_id, ndr, agent, greeting, [])
         return StartOut(
             conversation_id=str(parcel.chat_id),
             messages=[] if _stopped(chat) else [HookMessage(text=chat.opening)],
@@ -232,6 +237,7 @@ def _send(chat: _Chat, intent_id: str) -> bool:
         # Skip the writer's long waits; the token bucket still spaces the calls.
         clock += timedelta(minutes=4)
         process_once(store=outbox, client=chat.tenant.client, clock=clock.timestamp)
+    outbox.intents[intent_id]["finished_at"] = now_ist()
     return bool(outbox.intents[intent_id]["status"] == "confirmed")
 
 
@@ -246,15 +252,38 @@ def send_message(conversation_id: str, body: routes.MessageIn) -> HookReply:
     if not text:
         raise HTTPException(status_code=422, detail="Message cannot be empty")
     with chat.parcel.lock:
-        replies = _turn(chat, conversation_id, text)
-    return HookReply(messages=[HookMessage(text=t) for t in replies])
+        received = now_ist()
+        stopped = _stopped(chat)
+        side = None if stopped else eval_store.desk_side(conversation_id, chat.desk_seen)
+        held, from_desk = _desk_holds(chat, side, received), side[1] if side else []
+        chat.desk_seen += len(from_desk)
+        replies = _turn(chat, conversation_id, text, held)
+        # The desk's own replies are stored already.
+        said = [("customer", text, received), *(("bot", t, now_ist()) for t in replies)]
+        mine = [
+            i
+            for i in chat.parcel.outbox.intents.values()
+            if i["conversation_id"] == conversation_id
+        ]
+        eval_store.save(conversation_id, chat.ndr, chat.agent, said, mine)
+    return HookReply(messages=[HookMessage(text=t) for t in [*from_desk, *replies]])
 
 
-def _turn(chat: _Chat, chat_id: str, text: str) -> list[str]:
+def _desk_holds(chat: _Chat, side: tuple[dict[str, Any], list[str]] | None, now: datetime) -> bool:
+    """The customer chat's rule. Without a stored copy, a hand-off is all we know of."""
+    if side is None:
+        return chat.agent.state == "desk"
+    held = routes._desk_owns(side[0], now)
+    if not held and chat.agent.state == "desk":
+        chat.agent.state = "awaiting_reply"  # the desk released the chat to the bot
+    return held
+
+
+def _turn(chat: _Chat, chat_id: str, text: str, desk_holds: bool) -> list[str]:
     client, phone = chat.tenant.client, _phone(chat.ndr)
     if _stopped(chat):
         return []
-    if chat.agent.state == "desk" and parse(text).intent != "opt_out":
+    if desk_holds and parse(text).intent != "opt_out":
         chat.agent.customer_turns.append(text)
         return []  # a person has the chat now, as in the customer chat
 

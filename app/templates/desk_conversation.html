@@ -5,7 +5,7 @@
 
   <div class="detail-header">
     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-      <h2 style="margin:0;">{{ conv.brand }} {% if conv.is_sample %}<span class="badge">Sample</span>{% endif %}</h2>
+      <h2 style="margin:0;">{{ conv.brand }} {% if conv.is_sample %}<span class="badge">Sample</span>{% endif %}{% if conv.is_test %}<span class="badge">Test chat</span>{% endif %}</h2>
       <div style="display:flex; gap:8px; align-items:center;">
         <span class="badge {% if locked or conv.state == 'desk' %}badge-desk{% endif %}" id="lock-badge">
           {% if locked %}Locked: {{ conv.lock_by }}{% elif conv.state == 'desk' %}Waiting for desk{% else %}Bot active{% endif %}
@@ -57,6 +57,9 @@
     <button type="submit" class="btn">Send reply</button>
   </form>
 
+  {% if conv.is_test %}
+  <p class="meta" style="margin-top:16px;">Test chat from the evaluation hooks. Your reply reaches the customer with their next message. Actions are off, because this shipment belongs to the tester's own TMS key.</p>
+  {% else %}
   <div class="panel-tinted" style="margin-top:16px;">
     <h3>Write actions (requires takeover lock)</h3>
     <div style="display:flex; flex-wrap:wrap; gap:8px;">
@@ -83,6 +86,7 @@
     </form>
     <p class="meta" style="margin:8px 0 0;">Check who you are talking to before changing an address.</p>
   </div>
+  {% endif %}
   </fieldset>
 
   <details style="margin-top:16px;" open>

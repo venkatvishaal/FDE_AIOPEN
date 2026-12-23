@@ -28,7 +28,7 @@
   "no_promise": "We are not able to adjust the order price or offer promotions on chat. Would you like to schedule a new delivery slot or return the order instead?",
   "close_politely": "We are ending this chat now. If you still need help with your {brand} order ({item}, AWB ending {awb_last4}), please reach our support desk during working hours.",
   "redirect": "I can only help with your {brand} delivery ({item}, AWB ending {awb_last4}) — rescheduling a slot, updating the address, switching to online payment, or returning the order.",
-  "opt_out_confirmed": "Understood. You have been opted out and we will not send further messages for this order.",
+  "opt_out_confirmed": "Understood. You have been opted out and we will not message you again.",
   "reminder": "Friendly reminder about your {brand} order ({item}, COD INR {cod_amount}, AWB ending {awb_last4}). Reply with a delivery slot, updated address, or online payment request. We never ask for OTP, PIN, or payment details on chat.",
   "handoff_desk": "Our support desk team will follow up on your {brand} order ({item}, AWB ending {awb_last4}). Thank you for your patience.",
   "clarify": "Please tell us a day (today, tomorrow, or day after tomorrow) and a slot (morning, afternoon, or evening), share an updated address, or reply if you prefer online payment or return.",

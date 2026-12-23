@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app.chat import eval_hooks, routes
+from app.chat import eval_hooks, eval_store, routes
 from app.clock import IST, freeze
 from app.config import get_settings
 from app.llm.cache import MemoryLLMCache
@@ -38,6 +38,16 @@ class Hooks:
     def __init__(self) -> None:
         self.tms = LossyTMS(rejected_pincodes=set())
         self.http = TestClient(app)
+        self.desk: dict[str, Any] | None = None  # the stored row; None: database down
+        self.desk_replies: list[str] = []
+        self.saved: list[tuple[str, str, list[str]]] = []  # state, outcome, authors
+
+    def save(self, _id: str, _ndr: Any, agent: Any, messages: Any, _intents: Any) -> bool:
+        self.saved.append((agent.state, str(agent.outcome), [m[0] for m in messages]))
+        return True
+
+    def desk_side(self, _id: str, seen: int) -> tuple[dict[str, Any], list[str]] | None:
+        return (self.desk, self.desk_replies[seen:]) if self.desk else None
 
     def ndr(self, reason: str = "CUSTOMER_NOT_REACHABLE", language: str = "en") -> str:
         return str(self.tms.create_sandbox_ndr(reason, language, "Test Customer")["awb"])
@@ -63,6 +73,8 @@ def hooks(monkeypatch: pytest.MonkeyPatch) -> Iterator[Hooks]:
     h = Hooks()
     tenant = eval_hooks._Tenant(h.tms)
     monkeypatch.setattr(eval_hooks, "_tenant", lambda _key: tenant)
+    monkeypatch.setattr(eval_store, "save", h.save)
+    monkeypatch.setattr(eval_store, "desk_side", h.desk_side)
     monkeypatch.setattr(eval_hooks, "_parcels", {})
     monkeypatch.setattr(eval_hooks, "_chats", {})
     monkeypatch.setattr(
@@ -176,3 +188,56 @@ def test_unknown_shipment_and_chat_are_404(hooks: Hooks) -> None:
     assert hooks.http.post("/api/eval/conversations", json=body).status_code == 404
     url = "/api/eval/conversations/nope/messages"
     assert hooks.http.post(url, json={"text": "hi"}).status_code == 404
+
+
+def test_a_handed_over_chat_reaches_the_desk_and_its_reply_comes_back(hooks: Hooks) -> None:
+    cid = hooks.start(hooks.ndr())["conversation_id"]
+    hooks.say(cid, "tomorrow evening")
+    hooks.say(cid, "yes")
+    assert "support desk" in hooks.say(cid, "make it morning instead")[0]
+    assert hooks.saved[-1] == ("desk", "change_requested", ["customer", "bot"])
+
+    hooks.desk = {"owner": "desk", "lock_until": None, "state": "desk", "outcome": "x"}
+    hooks.desk_replies = ["Moved to the morning."]
+    assert hooks.say(cid, "hello?") == ["Moved to the morning."]
+    assert hooks.say(cid, "thanks") == []  # each desk reply is passed on once
+    assert hooks.saved[-1][2] == ["customer"]
+
+
+def test_takeover_silences_the_bot_until_release(hooks: Hooks) -> None:
+    cid = hooks.start(hooks.ndr())["conversation_id"]
+    row = {"owner": "desk", "state": "awaiting_reply", "outcome": None}
+    hooks.desk = {**row, "lock_until": NOW + timedelta(minutes=15)}
+    assert hooks.say(cid, "tomorrow evening") == []
+    hooks.desk = {**row, "owner": "bot", "lock_until": None}
+    assert "evening" in hooks.say(cid, "tomorrow evening")[0]
+    hooks.desk = {**row, "lock_until": NOW + timedelta(minutes=15)}
+    assert len(hooks.say(cid, "STOP")) == 1  # STOP works during a takeover too
+    hooks.desk_replies = ["One more thing"]
+    assert hooks.say(cid, "ok") == []
+
+
+def test_a_database_failure_does_not_break_the_chat(monkeypatch: pytest.MonkeyPatch) -> None:
+    def down() -> Any:
+        raise RuntimeError("DATABASE_URL is not configured")
+
+    monkeypatch.setattr(eval_store, "get_conn", down)
+    agent = eval_hooks._new_agent({"awb": "A1", "ndr_id": "N1"})
+    assert eval_store.save("c", {"awb": "A1"}, agent, [], []) is False
+    assert eval_store.desk_side("c", 0) is None
+
+
+def test_only_the_sandboxs_shared_number_skips_the_step_up_question(
+    hooks: Hooks, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    text = "Flat 302, Shanti Apartments, Sector 21, near SBI ATM, pincode 560038"  # not Mumbai
+    awb = hooks.ndr("ADDRESS_ISSUE")
+    assert "last 4 digits" in hooks.say(hooks.start(awb)["conversation_id"], text)[0]
+
+    monkeypatch.setattr(eval_hooks, "SANDBOX_PHONE", "9000000001")  # the fake's phone
+    awb = hooks.ndr("ADDRESS_ISSUE")
+    cid = hooks.start(awb)["conversation_id"]
+    assert "560038" in hooks.say(cid, text)[0]
+    hooks.say(cid, "yes")
+    address = hooks.tms.shipments[awb]["address"]
+    assert (address["pincode"], address["city"]) == ("560038", "Bengaluru")

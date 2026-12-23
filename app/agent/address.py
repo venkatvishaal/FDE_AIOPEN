@@ -46,6 +46,17 @@ _BARE_PINCODE_TAIL_RE = re.compile(r",\s*(\d{4,6})\s*[।.]?\s*$")
 _LANDMARK_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r",\s*(?:near|landmark|opp(?:osite)?)\s+([^,।]+)$", re.IGNORECASE),
     re.compile(r",\s*([^,।]+?)\s+(?:ke\s+paas|ke\s+pas|के\s+पास|அருகில்)$", re.IGNORECASE),
+    # "Behind" and "in front of" stay in the landmark: the courier needs to know which side.
+    re.compile(
+        r",\s*([^,।]+?\s+(?:ke\s+(?:peeche|piche|pichhe|peechhe|saa?mne|bagal(?:\s+(?:mein|me))?)|"
+        r"के\s+(?:पीछे|सामने|बगल(?:\s+में)?)|பின்னால்|பின்புறம்|எதிரில்|எதிரே|பக்கத்தில்))"
+        r"(?=\s*(?:,|$))",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r",\s*((?:behind|beside|next\s+to|in\s+front\s+of)\s+[^,।]+?)(?=\s*(?:,|$))",
+        re.IGNORECASE,
+    ),
 )
 
 # Lone pincode correction turn (e.g. "Sorry, 411021 hai", "மன்னிக்கவும், 641012")
@@ -219,7 +230,7 @@ def parse_address(text: str) -> ParsedAddress | None:
         lm = pat.search(body)
         if lm:
             landmark = lm.group(1).strip(" ,.।:")
-            body = body[: lm.start()].strip()
+            body = (body[: lm.start()] + body[lm.end() :]).strip()
             break
 
     line1 = _drop_spoken_lead_in(body).strip(" ,.।:") or None

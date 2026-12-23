@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 
 from app.clock import IST, now_ist
 from app.db.conn import get_conn
-from app.db.repo import add_message, list_messages
+from app.db.repo import TEST_TENANT, add_message, list_messages
 from app.desk.auth import require_desk_auth
 from app.desk.locks import compute_lock_update, holds_lock
 from app.desk.metrics import Metrics, load_metrics
@@ -110,6 +110,7 @@ def list_conversations_db(
             SELECT c.id, c.ndr_id, c.language, c.state, c.owner, c.outcome,
                    c.lock_by, c.lock_until,
                    n.awb, n.brand, n.reason_code, n.attempt_no, n.attempted_at, n.is_sample,
+                   n.tenant = %s AS is_test,
                    (SELECT m.text FROM message m WHERE m.conversation_id = c.id
                     ORDER BY m.created_at DESC LIMIT 1) AS last_text,
                    (SELECT m.created_at FROM message m WHERE m.conversation_id = c.id
@@ -120,7 +121,7 @@ def list_conversations_db(
             ORDER BY n.attempt_no DESC, n.attempted_at DESC, n.ndr_id
             LIMIT %s OFFSET %s
             """,
-            (*params, min(max(limit, 1), 200), max(offset, 0)),
+            (TEST_TENANT, *params, min(max(limit, 1), 200), max(offset, 0)),
         ).fetchall()
 
     out: list[dict[str, Any]] = []
@@ -176,6 +177,7 @@ def get_conversation_detail_db(conv_id: str) -> dict[str, Any] | None:
                    c.lock_by, c.lock_until, c.address_changes, c.created_at, c.resolved_at,
                    n.awb, n.brand, n.item_name, n.cod_amount, n.payment_mode,
                    n.reason_code, n.attempt_no, n.attempted_at, n.city, n.pincode, n.is_sample,
+                   n.tenant = %s AS is_test,
                    EXISTS (
                        SELECT 1 FROM opt_out o
                        JOIN pii_vault p ON p.phone_hash = o.phone_hash
@@ -185,7 +187,7 @@ def get_conversation_detail_db(conv_id: str) -> dict[str, Any] | None:
             JOIN ndr n ON n.ndr_id = c.ndr_id
             WHERE c.id = %s
             """,
-            (conv_id,),
+            (TEST_TENANT, conv_id),
         ).fetchone()
         if not row:
             return None
@@ -460,6 +462,12 @@ def api_desk_action(conv_id: str, body: DeskActionIn, user: DeskUser) -> dict[st
         raise HTTPException(status_code=404, detail="Conversation not found")
     if not holds_lock(conv.get("lock_by"), conv.get("lock_until"), user):
         raise HTTPException(status_code=409, detail="Take over this conversation first.")
+
+    if conv.get("is_test"):
+        # The outbox sends with our own TMS key, and this shipment belongs to the caller's.
+        raise HTTPException(
+            status_code=409, detail="Test chat: reply here, but its TMS key is not ours to use."
+        )
 
     pincode_result = None
     if body.action.get("type") == "address_update":

@@ -1,5 +1,13 @@
 {
   "skills": {
+    "fastapi": {
+      "commit": "7cc661ea2f63568045e62e654fb1f5dc7beabc71",
+      "computedHash": "c7352a891661cb363b34efb64ff6d5156dec150f3959f52d6582f054e1502cec",
+      "installMode": "copy",
+      "skillPath": "fastapi/.agents/skills/fastapi/SKILL.md",
+      "source": "fastapi/fastapi",
+      "sourceType": "github"
+    },
     "fixing-accessibility": {
       "commit": "301548b627b2415413756e85203f1cd1d47b77b4",
       "computedHash": "50fe52aae0661c5aef2d1ed868bbfcda877ce96a6ec16ffa1c8a77dc83ea9695",
@@ -12,6 +20,30 @@
       "computedHash": "83485963700bcf11d5bf78118facb301676b69d918fee2e45a95e7f1a2840f6c",
       "skillPath": "skills/frontend-design/SKILL.md",
       "source": "anthropics/skills",
+      "sourceType": "github"
+    },
+    "llm-evaluation": {
+      "commit": "34446756638e9b6cea4beed2dd7d168482d8576a",
+      "computedHash": "bcfd3e1425e8a95948cc6fe6358a5f0864cabb25750bf6786e44440c487e89e7",
+      "installMode": "copy",
+      "skillPath": "plugins/llm-application-dev/skills/llm-evaluation/SKILL.md",
+      "source": "wshobson/agents",
+      "sourceType": "github"
+    },
+    "python-testing-patterns": {
+      "commit": "34446756638e9b6cea4beed2dd7d168482d8576a",
+      "computedHash": "8113c05a831d4872c9294b0df26a335c09af423ee2e23d8b9b6817b300d96796",
+      "installMode": "copy",
+      "skillPath": "plugins/python-development/skills/python-testing-patterns/SKILL.md",
+      "source": "wshobson/agents",
+      "sourceType": "github"
+    },
+    "render-deploy": {
+      "commit": "49f948faa9258a0c61caceaf225e179651397431",
+      "computedHash": "562f1a260d2693f748a8aef9cec7bf1f8a73fa535a398927b04f90c8dff910d7",
+      "installMode": "copy",
+      "skillPath": "skills/.curated/render-deploy/SKILL.md",
+      "source": "openai/skills",
       "sourceType": "github"
     }
   },

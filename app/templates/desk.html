@@ -84,7 +84,7 @@
             <strong>{{ c.brand }}</strong>
             <span class="meta">{{ c.language | upper }} &middot; Attempt {{ c.attempt_no }}</span>
           </div>
-          <div class="meta">AWB &hellip;{{ (c.awb or "")[-4:] }} &middot; {{ filter_options.reason.get(c.reason_code, c.reason_code) }} {% if c.is_sample %}&middot; Sample{% endif %}</div>
+          <div class="meta">AWB &hellip;{{ (c.awb or "")[-4:] }} &middot; {{ filter_options.reason.get(c.reason_code, c.reason_code) }} {% if c.is_sample %}&middot; Sample{% endif %}{% if c.is_test %}&middot; Test chat{% endif %}</div>
           <div class="conv-snippet">{{ c.last_text or "No messages yet" }}</div>
           <div class="strip-wrap">
             <div class="strip-track" aria-hidden="true">

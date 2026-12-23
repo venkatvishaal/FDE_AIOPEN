@@ -354,3 +354,20 @@ def test_timeline_merges_messages_actions_and_desk_events_in_order() -> None:
         "Desk took over",
         "Desk message",
     ]
+
+
+def test_a_test_chat_cannot_be_acted_on_with_our_key(monkeypatch: Any) -> None:
+    state = _setup_desk_env(monkeypatch)
+    cutoff = desk_routes.compute_cutoff_strip("desk", 1)
+    state["conv"] |= {"is_test": True, "is_sample": False, "cutoff": cutoff}
+    from app.main import app
+
+    url = "/desk/api/conversations/conv-d1"
+    auth = ("desk", "desk-pass-123456")
+    with TestClient(app) as client:
+        assert client.post(f"{url}/takeover", auth=auth).status_code == 200
+        response = client.post(f"{url}/actions", auth=auth, json={"action": {"type": "prepaid"}})
+        page = client.get("/desk/partials/conversation/conv-d1", auth=auth).text
+    assert response.status_code == 409
+    assert state["enqueued"] == []
+    assert "Test chat" in page and "Mark RTO" not in page

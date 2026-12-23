@@ -16,7 +16,9 @@ import httpx
 import psycopg
 import pytest
 
-from app.agent.scheduler import run_tick
+from app.agent.scheduler import PostgresSchedulerStore, run_tick
+from app.agent.state import AgentState
+from app.chat import eval_store
 from app.chat import routes as chat
 from app.clock import now_ist
 from app.config import get_settings
@@ -24,10 +26,15 @@ from app.db import repo
 from app.db.conn import close_pool, get_conn, get_direct_conn
 from app.db.migrate import migrate
 from app.desk.metrics import load_metrics
-from app.desk.routes import _set_lock_db, api_takeover, list_conversations_db
+from app.desk.routes import (
+    _set_lock_db,
+    api_takeover,
+    get_conversation_detail_db,
+    list_conversations_db,
+)
 from app.llm.client import ModelIntent
-from app.outbox.queue import ActionConflict, enqueue
-from app.outbox.writer import process_once
+from app.outbox.queue import ActionConflict, build_signed_intent, enqueue
+from app.outbox.writer import PostgresOutboxStore, process_once
 from app.security import audit
 from app.tms import poller
 from app.tms.fake import FakeTMS
@@ -436,3 +443,48 @@ def test_a_bad_event_does_not_block_its_page() -> None:
     del bad["attempted_at"]
     odd["attempted_at"] = "yesterday"
     assert repo.upsert_ndr_batch([bad, odd, good]) == (1, 1)
+
+
+def test_an_evaluation_chat_is_on_the_desk_but_out_of_reach_of_our_workers() -> None:
+    chat_id, awb = str(uuid.uuid4()), _ids()[1].upper()
+    ndr = {"ndr_id": "N-THEIRS", "awb": awb, "attempt_no": 1, "address": {"pincode": "400013"}}
+    agent = AgentState(language="en", reason_code="ADDRESS_ISSUE", brand="Plum", city="Mumbai")
+    now = now_ist()
+    assert eval_store.save(chat_id, ndr, agent, [("bot", "Hello", now)], [])
+    agent.state, agent.outcome = "desk", "change_requested"
+    intent = build_signed_intent(chat_id, ndr, RETURN) | {"status": "confirmed", "attempts": 1}
+    later = now + timedelta(seconds=1)
+    assert eval_store.save(chat_id, ndr, agent, [("customer", "Hi", later)], [intent])
+    assert eval_store.save(chat_id, ndr, agent, [], [intent])  # the same action again
+
+    (row,) = list_conversations_db(status="desk", q=awb)
+    assert (row["id"], row["is_test"], row["last_text"]) == (chat_id, True, "Hi")
+    detail = get_conversation_detail_db(chat_id)
+    assert detail and [m["text"] for m in detail["messages"]] == ["Hello", "Hi"]
+    assert "TMS confirmed: rto" in [t["what"] for t in detail["timeline"]]
+
+    # A takeover survives the next save, and desk replies are read once each.
+    assert _set_lock_db(chat_id, "asha", "desk", "asha", now + timedelta(minutes=15))
+    agent.state = "awaiting_reply"
+    assert eval_store.save(chat_id, ndr, agent, [], [])
+    repo.add_message(chat_id, "out", "desk", "On it")
+    side = eval_store.desk_side(chat_id, 0)
+    assert side and side[0]["owner"] == "desk" and side[1] == ["On it"]
+    assert eval_store.desk_side(chat_id, 1)[1] == []  # type: ignore[index]
+
+    # Nothing of ours picks it up: no reminder, no write, no public chat page, and a return under
+    # the tester's key does not block our own shipment with the same AWB.
+    later = now + timedelta(days=2)
+    with get_conn() as conn:
+        conn.execute("UPDATE conversation SET lock_until = NULL WHERE id = %s", (chat_id,))
+    scheduler = PostgresSchedulerStore()
+    assert chat_id not in [c["id"] for c in scheduler.list_awaiting_reply() + scheduler.list_new()]
+    due = PostgresOutboxStore().fetch_due(later.timestamp(), limit=1000)
+    assert chat_id not in [i["conversation_id"] for i in due]
+    assert repo.get_conversation_by_token(detail["token"]) is None
+    ours = _ids()[0]
+    repo.upsert_ndr_batch([_event(ours, awb)])
+    assert (
+        enqueue(str(_chat(ours)["id"]), {"ndr_id": ours, "awb": awb}, BOOKING)["status"]
+        == "approved"
+    )

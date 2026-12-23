@@ -14,6 +14,9 @@ from app.db.conn import get_conn
 
 logger = logging.getLogger(__name__)
 
+# Copies of evaluation-hook chats, which belong to the caller's TMS key and not to ours.
+TEST_TENANT = "eval"
+
 
 def hash_phone(phone: str, salt: str) -> str:
     """Hash a customer phone number using SHA-256 with the configured salt."""
@@ -353,9 +356,9 @@ def get_conversation_by_token(token: str) -> dict[str, Any] | None:
                    ) AS is_opted_out
             FROM conversation c
             JOIN ndr n ON n.ndr_id = c.ndr_id
-            WHERE c.token = %s
+            WHERE c.token = %s AND n.tenant <> %s
             """,
-            (token,),
+            (token, TEST_TENANT),
         ).fetchone()
         if not row:
             return None

@@ -21,18 +21,31 @@ _HINGLISH_MARKERS_RE = re.compile(
 )
 
 
+# Tamil typed in English letters. Checked before Hinglish and answered in Tamil.
+_TANGLISH_RE = re.compile(
+    r"\b(?:naa?lai?kk?u|naa?lai|naa?laa?nn?(?:ai|i)kk?u|inn(?:ai|i)kk?u|indru|"
+    r"kaa?laila|kaa?laiyila?|kaalai|ma(?:dh|th|d)iy(?:am|aa?nam)|"
+    r"saa?ya(?:ng|n[dt]h?)(?:aa?|i)[lr]am|maalai(?:la|yila?)?|malaila|"
+    r"vaanga|vaango|venum|vend?aa?m|enakku|ennoda|anupp?unga|pann(?:unga|ala|alai|avillai)|"
+    r"kudunga|niru(?:th?|thth)u(?:nga|ngal)?|veetu?la|irukken|iruppen|mudiyaa?(?:dhu|thu)|"
+    r"aamaa?m?|seringa|saringa|eppo|evlo|yaaru)\b",
+    re.IGNORECASE,
+)
+
 _ENGLISH_RE = re.compile(
     r"\b(?:the|is|are|my|i|you|please|tomorrow|today|day|after|morning|afternoon|evening|"
     r"want|need|deliver|delivery|come|order|ordered|address|not|don't|can|will|this|it|yes)\b",
     re.IGNORECASE,
 )
 
-_ENGLISH_DAY_RE = re.compile(r"\b(?:tomorrow|today|morning|afternoon|evening)\b", re.IGNORECASE)
+_ENGLISH_DAY_RE = re.compile(
+    r"\b(?:tomorrow|tmrw|today|morning|mrng|afternoon|evening)\b", re.IGNORECASE
+)
 
 
 def customer_language(text: str, current: str) -> str:
     """Follow the language the customer writes in; short or unclear text keeps the current one."""
-    if _TAMIL_RE.search(text):
+    if _TAMIL_RE.search(text) or _TANGLISH_RE.search(text):
         return "ta"
     if _DEVANAGARI_RE.search(text):
         return "hi"
@@ -66,7 +79,7 @@ def detect_language(
             return norm  # type: ignore[return-value]
 
     if text:
-        if _TAMIL_RE.search(text):
+        if _TAMIL_RE.search(text) or _TANGLISH_RE.search(text):
             return "ta"
         if _DEVANAGARI_RE.search(text):
             return "hi"

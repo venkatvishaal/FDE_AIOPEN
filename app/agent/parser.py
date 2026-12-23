@@ -44,7 +44,7 @@ class ParseResult(BaseModel):
 # The whole message must be stop words and filler: "stop at gate 2" is not an opt-out.
 _STOP = (
     r"stop|स्टॉप|band\s+kar(?:o|do|\s+do|iye)|(?:बंद|बन्द)\s+(?:करो|करें|कीजिए|कर\s+दो)|"
-    r"நிறுத்து(?:ங்கள்|ங்க)?|நிறுத்தவும்"
+    r"நிறுத்து(?:ங்கள்|ங்க)?|நிறுத்தவும்|niru(?:th?|thth)u(?:nga|ngal)?"
 )
 _STOP_FILLER = (
     r"please|pls|just|now|it|this|all|ok|okay|no|yes|sir|madam|bhai|bhaiya|ji|abhi|yeh|ye|sab|"
@@ -70,6 +70,7 @@ _OPT_OUT_PHRASE_RE = re.compile(
     r"(?:stop|do not send|don't send)\s+(?:(?:sending|me|us|these|this|the|any|all|your|more)\s+)*"
     r"(?:messages?|msgs?|sms|texts?|whatsapp)|"
     r"(?:message|msg|sms)s?\s+(?:nahi|nahin)\s+chahiye|"
+    r"(?:message|msg|sms)s?\s+(?:vend?aa?m|anupp?a\s+vend?aa?m|anupp?aa?[dt]h?(?:ee?|i)nga?l?)|"
     r"(?:remove|delete)\s+(?:my|this)\s+(?:phone\s+|mobile\s+)?(?:number|no)|"
     r"(?:message|msg|sms)s?\s+(?:mat|na|nahi|nahin|band)\s+"
     r"(?:karo|karna|karein|kijiye|bhejo|bhejna|bhejiye))\b|"
@@ -157,7 +158,8 @@ _PARCEL_RE = re.compile(
 _RTO_NOT_ORDERED_RE = re.compile(
     r"(?:\b(?:nobody|no one|none of us)\b[^.,!?]{0,40}\b(?:ordered|bought)\b|"
     r"\b(?:never ordered|didn't order|did not order|not ordered|"
-    r"maine order hi nahi kiya|maine order nahi kiya|order nahi kiya|fake order)\b|"
+    r"maine order hi nahi kiya|maine order nahi kiya|order nahi kiya|fake order|"
+    r"order\s+pann(?:ala|alai|avillai|ave\s+illai?))\b|"
     r"ऑर्डर\s*नहीं\s*किया|मैंने\s*यह\s*ऑर्डर\s*नहीं\s*किया|"
     r"ஆர்டர்\s*செய்யவில்லை)",
     re.IGNORECASE,
@@ -166,7 +168,8 @@ _RTO_NOT_ORDERED_RE = re.compile(
 _RTO_NOT_WANTED_RE = re.compile(
     r"(?:\b(?:don't want it|do not want it|no longer want|not wanted|"
     r"nahi chahiye|wapas le jao|return it|take (?:it|this) back|"
-    r"want to return|want (?:it|this|the order) returned|cancel\s+(?:it|order|karo))\b|"
+    r"want to return|want (?:it|this|the order) returned|cancel\s+(?:it|order|karo)|"
+    r"(?:ini(?:me)?|parcel|order)\s+vend?aa?m|thiruppi\s+anupp?unga|cancel\s+pann(?:unga|idunga))\b|"
     r"अब\s*नहीं\s*चाहिए|वापस\s*ले\s*जा(?:इए|ओ)|रद्द\s*कीजिए|"
     r"இனி\s*வேண்டாம்|திருப்பி\s*அனுப்புங்கள்|ரத்து\s*செய்யுங்கள்)",
     re.IGNORECASE,
@@ -194,32 +197,65 @@ _ADDRESS_HINT_RE = re.compile(
     re.IGNORECASE,
 )
 
+_TOMORROW = r"(?:tomorrow|tomorow|tommorr?ow|tmrr?o?w|tmr|2moro|2mrw)"
+_TODAY = r"(?:today|tdy|2day)"
+# "The day after, in the evening". Not "the day after Diwali".
+_DAY_AFTER = (
+    r"day\s+after(?=\s*(?:$|[,.!?;।]|(?:in|at|is|works|please|pls|instead|if)\b|"
+    r"(?:the\s+)?(?:morning|mrng|afternoon|aftn|noon|evening|evng|eve)\b))"
+)
+# Tamil typed in English letters, with the usual spellings of each word.
+_TANGLISH_2 = r"(?:naa?lai(?:kk?u)?\s+maru\s?naal|naa?laa?nn?(?:ai|i)kk?u)"
+_TANGLISH_1 = r"(?:naa?lai?kk?u|naa?lai)"
+_TANGLISH_0 = r"(?:inn(?:ai|i)kk?u|indru)"
+_TANGLISH_MORNING = r"(?:kaa?laila|kaa?laiyila?|kaalai)"
+_TANGLISH_AFTERNOON = r"(?:ma(?:dh|th|d)iy(?:am|aa?nam))"
+_TANGLISH_EVENING = r"(?:saa?ya(?:ng|n[dt]h?)(?:aa?|i)[lr]am|maalai(?:la|yila?)?|malaila)"
+
 _DAY_PATTERNS: list[tuple[re.Pattern[str], Literal[0, 1, 2, 3]]] = [
     (
         re.compile(
-            r"\b(?:day after tomorrow|parso|parson)\b|परसों|நாளை\s*மறுநாள்",
+            rf"\b(?:day\s+after\s+{_TOMORROW}|parso|parson|{_TANGLISH_2})\b|\b{_DAY_AFTER}|"
+            r"परसों|நாளை(?:க்கு)?\s*மறுநாள்|நாளா?ன்ன[ைி]க்கு",
             re.IGNORECASE,
         ),
         2,
     ),
-    (re.compile(r"\b(?:tomorrow|kal)\b|कल|நாளை", re.IGNORECASE), 1),
-    (re.compile(r"\b(?:today|aaj)\b|आज|இன்று", re.IGNORECASE), 0),
+    (re.compile(rf"\b(?:{_TOMORROW}|kal|{_TANGLISH_1})\b|कल|நாளை|நாளக்கு", re.IGNORECASE), 1),
+    (
+        re.compile(
+            rf"\b(?:{_TODAY}|aaj|{_TANGLISH_0})\b|आज|இன்று|இன்றைக்கு|இன்ன[ைி]க்கு", re.IGNORECASE
+        ),
+        0,
+    ),
 ]
 
 _SLOT_PATTERNS: list[tuple[re.Pattern[str], Slot]] = [
     (
         re.compile(
-            r"\b(?:morning|subah|subha|mrng|before\s+(?:lunch|noon))\b|सुबह|காலை"
+            rf"\b(?:morning|subah|subha|mrng|mrning|before\s+(?:lunch|noon)|{_TANGLISH_MORNING})\b"
+            r"|सुबह|காலை"
             r"|दोपहर\s*(?:के\s*खाने\s*)?से\s*पहले",
             re.IGNORECASE,
         ),
         "morning",
     ),
     (
-        re.compile(r"\b(?:afternoon|noon|dopahar|dopehar|aftn)\b|दोपहर|மதியம்", re.IGNORECASE),
+        re.compile(
+            rf"\b(?:afternoon|noon|dopahar|dopehar|aftn|aftrnoon|{_TANGLISH_AFTERNOON})\b"
+            r"|दोपहर|மதியம்|மதியத்து|மத்தியானம்|மத்தியானத்து",
+            re.IGNORECASE,
+        ),
         "afternoon",
     ),
-    (re.compile(r"\b(?:evening|shaam|sham|eve)\b|शाम|மாலை", re.IGNORECASE), "evening"),
+    (
+        re.compile(
+            rf"\b(?:evening|shaam|sham|eve|evng|{_TANGLISH_EVENING})\b"
+            r"|शाम|மாலை|சாயங்கால|சாயந்[தி]*ர",
+            re.IGNORECASE,
+        ),
+        "evening",
+    ),
 ]
 
 _MONTHS: list[str] = [
@@ -322,6 +358,7 @@ def _clock_slot(text: str) -> Slot | None:
 
 # The whole message must be a yes: "ok wait" or "yes but not now" must never trigger a write.
 _YES = (
+    r"aamaa?m?|seri|seringa|saringa|"
     r"haan|han|haa|yes|yep|yeah|ok|okay|sahi|theek|thik|confirm|confirmed|ji|sure|correct|"
     r"ஆம்|ஆமாங்க|சரி|சரிங்க|ஓகே|हाँ|हां|जी|ठीक|सही|ओके"
 )
@@ -346,7 +383,7 @@ _CONFIRM_YES_RE = re.compile(
 )
 
 # The same for a no: "no more of these messages" is not an answer to the question asked.
-_NO = r"nahi|nahin|na|no|nope|galat|wrong|change|badlo|இல்லை|வேண்டாம்|नहीं"
+_NO = r"vend?aa?m|illai|nahi|nahin|na|no|nope|galat|wrong|change|badlo|இல்லை|வேண்டாம்|नहीं"
 _NO_FILLER = r"that's|that|is|it|not|correct|thanks|thank\s+you|sorry|sir|ji|जी"
 _CONFIRM_NO_RE = re.compile(
     rf"^\s*(?:{_NO})(?:[\s,.।!]+(?:{_NO}|{_NO_FILLER}|{_YES_FILLER}))*[\s,.।!?:;]*$",
@@ -354,10 +391,13 @@ _CONFIRM_NO_RE = re.compile(
 )
 
 # Negated phrases are cut out before days and returns are read: "not tomorrow" is not tomorrow.
+_SLOT_EN = r"(?:morning|mrng|afternoon|aftn|evening|evng)"
 _DAY_EN = (
-    r"(?:day after tomorrow|tomorrow|today|morning|afternoon|evening|"
+    rf"(?:day\s+after\s+{_TOMORROW}|{_DAY_AFTER}|{_TOMORROW}|{_TODAY}|{_SLOT_EN}|"
     r"(?:mon|tues|wednes|thurs|fri|satur|sun)day)"
 )
+_DAY_TANGLISH = rf"(?:{_TANGLISH_2}|{_TANGLISH_1}|{_TANGLISH_0}|{_TOMORROW}|{_TODAY})"
+_SLOT_TANGLISH = rf"(?:{_TANGLISH_MORNING}|{_TANGLISH_AFTERNOON}|{_TANGLISH_EVENING}|{_SLOT_EN})"
 _SLOT_HL = r"(?:subah|subha|dopahar|dopehar|shaam|sham|morning|afternoon|evening)"
 _DAY_HL = (
     r"(?:aaj|kal|parso|parson|today|tomorrow|somwar|somvaar|mangalwar|budhwar|guruwar|"
@@ -365,19 +405,21 @@ _DAY_HL = (
 )
 _SLOT_HI = r"(?:सुबह|दोपहर|शाम)"
 _DAY_HI = rf"(?:आज|कल|परसों|सोमवार|मंगलवार|बुधवार|गुरुवार|शुक्रवार|शनिवार|{_SLOT_HI})"
-_SLOT_TA = r"(?:காலை|மதியம்|மாலை)"
+_SLOT_TA = r"(?:காலை|மதியம்|மத்தியானம்|மாலை|சாயங்காலம்|சாயந்[தி]*ரம்)"
 _DAY_TA = (
-    r"(?:நாளை\s*மறுநாள்|நாளை|இன்று|திங்கள்|செவ்வாய்|புதன்|வியாழன்|வெள்ளி|சனி|"
+    r"(?:நாளை(?:க்கு)?\s*மறுநாள்|நாளை(?:க்கு)?|இன்று|இன்ன[ைி]க்கு|திங்கள்|செவ்வாய்|புதன்|வியாழன்|வெள்ளி|சனி|"
     rf"{_SLOT_TA})"
 )
 _NEGATED_RE = re.compile(
     r"(?<!why )(?:\b(?:not|never)|n't)\s+(?:want\s+to\s+)?(?:cancel|return)\b"
     r"(?:\s+or\s+(?:cancel|return)\b)?(?:\s+(?:it|this|(?:the|my)\s+order|order)\b)?|"
-    r"(?<!why )\bnot\s+(?:(?:on|for|in\s+the)\s+)?"
-    rf"{_DAY_EN}\b(?:\s+{_DAY_EN}\b)?|"
+    # Only a part of the day may follow: "not tomorrow day after tomorrow" refuses one day.
+    r"(?<!why )\bnot\s+(?:(?:on|for|in\s+the|the)\s+)?"
+    rf"{_DAY_EN}\b(?:\s+{_SLOT_EN}\b)?|"
     r"(?:\b(?:do|can|will|am|is)\s*not|n't|'m\s+not)\s+"
     r"(?:(?:be|come|deliver|do|make|receive|take|it|at|home|available|free|possible|on|for|in|the)"
-    rf"\s+)*{_DAY_EN}\b(?:\s+{_DAY_EN}\b)?|"
+    rf"\s+)*{_DAY_EN}\b(?:\s+{_SLOT_EN}\b)?|"
+    rf"\b{_DAY_TANGLISH}(?:\s+{_SLOT_TANGLISH})?\s+(?:vend?aa?m|illai?|mudiyaa?(?:dhu|thu|du))\b|"
     r"\b(?:cancel|return|wapas)\s+(?:mat|nahi|nahin)\b(?!\s+chahiye)|\bmat\s+cancel\b|"
     rf"\b{_DAY_HL}(?:\s+{_SLOT_HL})?"
     r"(?:\s+(?:ko|main|mai|hum|ghar|pe|par|mein|me|available|free))*\s+(?:nahi|nahin|mat)\b|"
@@ -569,12 +611,12 @@ def is_yes_naming_a_slot(text: str) -> bool:
 
 # A longer yes: it must open with a plain yes and carry no doubt, question or other wish.
 _OPENS_WITH_YES_RE = re.compile(
-    r"^\W*(?:yes|yep|yeah|yup|haan|haa|ji\s+haan|हाँ|हां|जी\s+हाँ|जी\s+हां|ஆம்|ஆமா|ஆமாம்|ஆமாங்க)(?![\w\u0900-\u097f])",
+    r"^\W*(?:yes|yep|yeah|yup|aamaa?m?|haan|haa|ji\s+haan|हाँ|हां|जी\s+हाँ|जी\s+हां|ஆம்|ஆமா|ஆமாம்|ஆமாங்க)(?![\w\u0900-\u097f])",
     re.IGNORECASE,
 )
 _DOUBT_RE = re.compile(
     r"[?]|n't\b|\b(?:but|not|no|never|wait|cancel|later|change|instead|unless|only\s+if|if|who|why|"
-    r"what|when(?!\s+(?:he|she|they|you|the)\b)|how|which|maybe|lekin|magar|par|nahi|nahin|mat|ruko|baad|badlo|agar|kya|kaun|kab)\b|"
+    r"what|when(?!\s+(?:he|she|they|you|the)\b)|how|which|maybe|lekin|magar|par|nahi|nahin|vend?aa?m|illai?|aanaa?l?|appuram|mat|ruko|baad|badlo|agar|kya|kaun|kab)\b|"
     r"लेकिन|मगर|नहीं|मत|रुको|रुकिए|बाद|अगर|क्या|कौन|कब|शायद|"
     r"ஆனால்|வேண்டாம்|இல்லை|பிறகு|அப்புறம்|யார்|எப்போ|ஏன்",
     re.IGNORECASE,

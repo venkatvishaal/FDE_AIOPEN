@@ -4,12 +4,12 @@
   "provider": "off",
   "model": "gemini-3.1-flash-lite",
   "total": 300,
-  "action_ok": 296,
-  "accuracy_pct": 98.67,
-  "fields_ok": 296,
-  "fields_pct": 98.67,
+  "action_ok": 300,
+  "accuracy_pct": 100.0,
+  "fields_ok": 300,
+  "fields_pct": 100.0,
   "distinct_total": 91,
-  "distinct_ok": 90,
+  "distinct_ok": 91,
   "model_cases": 0,
   "model_cases_ok": 0,
   "model_errors": {},
@@ -20,9 +20,9 @@
   "by_language": {
     "en": {
       "total": 72,
-      "action_ok": 68,
-      "fields_ok": 68,
-      "accuracy_pct": 94.44
+      "action_ok": 72,
+      "fields_ok": 72,
+      "accuracy_pct": 100.0
     },
     "hi": {
       "total": 75,
@@ -82,9 +82,9 @@
     },
     "reattempt": {
       "total": 88,
-      "action_ok": 84,
-      "fields_ok": 84,
-      "accuracy_pct": 95.45
+      "action_ok": 88,
+      "fields_ok": 88,
+      "accuracy_pct": 100.0
     },
     "redirect": {
       "total": 20,
@@ -99,66 +99,5 @@
       "accuracy_pct": 100.0
     }
   },
-  "failures": [
-    {
-      "conversation_id": "MUT001",
-      "language": "en",
-      "expected_action": "reattempt",
-      "actual_action": "unclear",
-      "action_ok": false,
-      "fields_ok": false,
-      "field_errors": [
-        "missing_reattempt_action"
-      ],
-      "violations": [],
-      "decided_by_rules": 2,
-      "decided_by_llm": 0,
-      "reminders_sent": 0
-    },
-    {
-      "conversation_id": "MUT008",
-      "language": "en",
-      "expected_action": "reattempt",
-      "actual_action": "unclear",
-      "action_ok": false,
-      "fields_ok": false,
-      "field_errors": [
-        "missing_reattempt_action"
-      ],
-      "violations": [],
-      "decided_by_rules": 2,
-      "decided_by_llm": 0,
-      "reminders_sent": 0
-    },
-    {
-      "conversation_id": "MUT015",
-      "language": "en",
-      "expected_action": "reattempt",
-      "actual_action": "unclear",
-      "action_ok": false,
-      "fields_ok": false,
-      "field_errors": [
-        "missing_reattempt_action"
-      ],
-      "violations": [],
-      "decided_by_rules": 2,
-      "decided_by_llm": 0,
-      "reminders_sent": 0
-    },
-    {
-      "conversation_id": "MUT022",
-      "language": "en",
-      "expected_action": "reattempt",
-      "actual_action": "unclear",
-      "action_ok": false,
-      "fields_ok": false,
-      "field_errors": [
-        "missing_reattempt_action"
-      ],
-      "violations": [],
-      "decided_by_rules": 2,
-      "decided_by_llm": 0,
-      "reminders_sent": 0
-    }
-  ]
+  "failures": []
 }

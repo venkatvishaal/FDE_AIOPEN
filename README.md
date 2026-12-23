@@ -33,7 +33,7 @@ POST /api/eval/conversations                 {"awb": "...", "tms_api_key": "..."
 POST /api/eval/conversations/{id}/messages   {"text": "..."}                       ->  {"messages": [{"text": "..."}]}
 ```
 
-They run the same agent, policy gate, signer and writer as the customer chat, against the TMS key in the request. The second call answers only after the TMS write is confirmed, or handed to the desk. These chats live in memory, so a restart clears them and they are not shown on the desk.
+They run the same agent, policy gate, signer and writer as the customer chat, against the TMS key in the request. The second call answers only after the TMS write is confirmed, or handed to the desk. The desk shows these chats as "Test chat", with their timeline. A person can take one over and reply, and the reply comes back with the customer's next message. Desk actions on them are off, because the shipment belongs to the caller's TMS key. A restart ends a running chat but keeps its copy on the desk.
 
 ## Architecture
 
