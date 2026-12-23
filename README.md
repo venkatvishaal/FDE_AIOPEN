@@ -5,7 +5,7 @@ A chat service that reaches customers after a failed cash-on-delivery attempt, r
 Built for AccioJob India AI Open, Round 2, Forward Deployed Engineer track (Build level).
 
 - **Live app:** https://ndr-rescue-desk.onrender.com
-- **Desk console:** https://ndr-rescue-desk.onrender.com/desk *(HTTP Basic auth; username `desk`, password configured via `DESK_PASSWORD`)*
+- **Desk console:** https://ndr-rescue-desk.onrender.com/desk *(HTTP Basic auth; the judge login is on the landing page)*
 - **Health check:** https://ndr-rescue-desk.onrender.com/health
 
 ## The problem
@@ -37,7 +37,7 @@ flowchart LR
     Audit[Hash-chained audit log]
   end
   LLM[[Gemini Flash-Lite free tier]]
-  DB[(Neon Postgres)]
+  DB[(Supabase Postgres)]
   TMS -->|GET /v1/ndr, webhook ndr.created| Poller
   Poller --> DB
   Chat --> Agent

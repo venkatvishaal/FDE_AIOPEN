@@ -8,7 +8,7 @@ from typing import Any, Literal
 from app.agent.address import ParsedAddress, parse_address
 from app.agent.language import detect_language
 from app.agent.parser import parse
-from app.agent.replies import reason_label, render_safe, slot_label
+from app.agent.replies import date_label, reason_label, render_safe, slot_label
 from app.llm.client import LLMClient
 from app.policy.gate import Allow, Ask, Handoff, decide
 
@@ -42,7 +42,7 @@ ALLOWED_TRANSITIONS: dict[str, set[str]] = {
         "opted_out",
         "closed",
     },
-    "resolved": {"opted_out"},
+    "resolved": {"desk", "opted_out"},
     "desk": {"awaiting_reply", "resolved", "opted_out", "closed"},
     "opted_out": set(),
     "closed": {"desk", "opted_out"},
@@ -50,6 +50,16 @@ ALLOWED_TRANSITIONS: dict[str, set[str]] = {
 
 PincodeChecker = Callable[[str], dict[str, Any]]
 ActionEnqueuer = Callable[[dict[str, Any]], Any]
+
+# Messages that ask for something other than what was already booked.
+CHANGE_INTENTS = {
+    "reattempt",
+    "address_update",
+    "prepaid",
+    "rto_not_ordered",
+    "rto_not_wanted",
+    "confirm_no",
+}
 
 
 def can_transition(current: str, target: str) -> bool:
@@ -82,6 +92,8 @@ class AgentState:
     partial_address: dict[str, Any] | None = None
     awaiting_step_up: bool = False
     step_up_passed: bool = False
+    in_flight: bool = False  # the outbox has not confirmed the last action yet
+    asked_address_again: bool = False
     address_changes: int = 0
     customer_turns: list[str] = field(default_factory=list)
     bot_messages: list[str] = field(default_factory=list)
@@ -108,7 +120,7 @@ def _confirm_prompt(conv: AgentState, action: dict[str, Any]) -> str:
         return render_safe(
             conv.language,
             "confirm_reattempt",
-            date=action["date"],
+            date=date_label(conv.language, action["date"]),
             slot=slot_label(conv.language, action["slot"]),
             **fmt,
         )
@@ -140,6 +152,7 @@ def _execute_action(
 ) -> str:
     conv.actions_executed.append(dict(action))
     conv.partial_address = None
+    conv.in_flight = True
     if enqueue_fn is not None:
         enqueue_fn(dict(action))
     fmt = _base_fmt(conv)
@@ -150,7 +163,7 @@ def _execute_action(
         return render_safe(
             conv.language,
             "booking_queued",
-            date=action["date"],
+            date=date_label(conv.language, action["date"]),
             slot=slot_label(conv.language, action["slot"]),
             **fmt,
         )
@@ -291,12 +304,16 @@ def handle_turn(
         return [reply]
 
     if conv.state == "resolved":
-        msg = render_safe(
-            conv.language,
-            "already_resolved",
-            outcome=conv.outcome or "resolved",
-            **_base_fmt(conv),
-        )
+        key = "already_resolved"
+        if parsed.intent in CHANGE_INTENTS:
+            # Only the desk may correct a confirmed action. While it is still being sent, a
+            # hand-off would be undone when the writer confirms, so ask the customer to wait.
+            key = "still_sending" if conv.in_flight else "handoff_desk"
+            if not conv.in_flight:
+                conv.customer_turns.append(text)
+                conv.state = "desk"
+                conv.outcome = "change_requested"
+        msg = render_safe(conv.language, key, **_base_fmt(conv))
         conv.bot_messages.append(msg)
         return [msg]
 
@@ -346,11 +363,11 @@ def handle_turn(
 
     # Call model ONLY when fast parser returns unclear or confidence < 0.7.
     llm_failed = False
+    expects_address = conv.reason_code == "ADDRESS_ISSUE" or bool(conv.partial_address)
     if intent == "unclear" or parsed.confidence < 0.7:
         if llm_client is not None:
             # The firewall cannot recognise every address, so the model sees no message
-            # while one is expected. Unclear replies then go to the desk.
-            expects_address = conv.reason_code == "ADDRESS_ISSUE" or bool(conv.partial_address)
+            # while one is expected. We ask once more, then hand over to the desk.
             model_res = (
                 None
                 if expects_address
@@ -365,6 +382,9 @@ def handle_turn(
                 slot = model_res.slot
             else:
                 llm_failed = llm_client.provider != "off"
+                if expects_address and intent == "unclear" and not conv.asked_address_again:
+                    conv.asked_address_again = True
+                    llm_failed = False
                 conv.decided_by_rules += 1
         else:
             conv.decided_by_rules += 1
@@ -502,7 +522,7 @@ def handle_turn(
                 reply = render_safe(
                     conv.language,
                     "sunday_offer",
-                    next_date=next_date,
+                    next_date=date_label(conv.language, next_date),
                     slot=slot_label(conv.language, chosen_slot),
                     **fmt,
                 )
@@ -523,6 +543,8 @@ def handle_turn(
 
     if intent == "unclear" and conv.state == "awaiting_confirm" and conv.pending_action:
         reply = _confirm_prompt(conv, conv.pending_action)
+    elif intent == "unclear" and expects_address:
+        reply = render_safe(conv.language, "ask_address", **fmt)
     else:
         reply = render_safe(conv.language, "clarify", **fmt)
     conv.bot_messages.append(reply)

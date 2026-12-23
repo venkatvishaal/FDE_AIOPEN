@@ -72,7 +72,11 @@ def require_desk_auth(
         raise HTTPException(status_code=429, detail="Too many failed login attempts")
 
     settings = get_settings()
-    logins = {settings.DESK_USER: settings.DESK_PASSWORD, **settings.DESK_USERS}
+    logins = {
+        "judge": settings.JUDGE_PASSWORD,
+        settings.DESK_USER: settings.DESK_PASSWORD,
+        **settings.DESK_USERS,
+    }
     if not credentials or not any(logins.values()):
         # Every browser's first visit has no credentials, so this is not a failed login.
         raise HTTPException(

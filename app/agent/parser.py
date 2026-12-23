@@ -268,6 +268,11 @@ def _extract_day_weekday_slot(
     return day_offset, weekday, slot
 
 
+def _names_day_and_slot(text: str) -> bool:
+    day_offset, weekday, slot = _extract_day_weekday_slot(_NEGATED_RE.sub(" ", text))
+    return (day_offset is not None or weekday is not None) and slot is not None
+
+
 def parse(text: str, lang: str = "en") -> ParseResult:
     """Pure fast-path parser returning a structured ParseResult across 4 languages."""
     _ = lang
@@ -284,8 +289,9 @@ def parse(text: str, lang: str = "en") -> ParseResult:
     if _OPT_OUT_PHRASE_RE.search(cleaned):
         return ParseResult(intent="opt_out", confidence=0.95)
 
-    # 3. Abuse ("stop wasting my time" matches no opt-out phrase, so it stays abusive)
-    if _ABUSIVE_RE.search(cleaned):
+    # 3. Abuse ("stop wasting my time" matches no opt-out phrase, so it stays abusive).
+    # An angry customer who names a day and a slot still wants the parcel: read the request.
+    if _ABUSIVE_RE.search(cleaned) and not _names_day_and_slot(cleaned):
         return ParseResult(intent="abusive", confidence=0.95)
 
     # 4. Discount / refund / free-delivery requests

@@ -10,7 +10,7 @@
   "address_updated": "Ho gaya. Aapke {brand} order ({item}, AWB last 4: {awb_last4}) ka naya address courier ko update karne ke liye bhej diya gaya hai.",
   "prepaid_requested": "Ho gaya. Aapke {brand} order ({item}, AWB last 4: {awb_last4}) ke online payment link ka request bhej diya gaya hai.",
   "rto_initiated": "Ho gaya. Aapke {brand} order ({item}, AWB last 4: {awb_last4}) ka return request darj ho gaya hai.",
-  "sunday_offer": "Sunday ko delivery nahi hoti. Kya Monday {next_date} ({slot}) chalega? Confirm ke liye HAAN likhein ya koi aur din batayein.",
+  "sunday_offer": "Sunday ko delivery nahi hoti. Kya {next_date} ({slot}) chalega? Confirm ke liye HAAN likhein ya koi aur din batayein.",
   "ask_pincode": "Yeh pincode ({pincode}) verify nahi ho paaya. Kripya sahi 6-digit pincode bhejein.",
   "step_up_verify": "Safety ke liye, yeh pincode ({pincode}) doosre region ka hai. Kripya is order mein registered mobile number ke aakhri 4 digit batayein.",
   "ask_address": "Kripya poora address bhejein: house/flat number, paas ka landmark aur 6-digit pincode.",
@@ -26,11 +26,14 @@
   "handoff_desk": "Hamari support desk team aapke {brand} order ({item}, AWB last 4: {awb_last4}) par follow up karegi. Dhanyavaad.",
   "clarify": "Kripya ek din (aaj, kal ya parso) aur slot (subah, dopahar ya shaam) batayein, ya address update, online payment ya return chunein.",
   "cancelled": "Koi baat nahi. Kripya koi aur din aur slot (subah, dopahar ya shaam) batayein.",
-  "already_resolved": "Aapka delivery request pehle hi schedule ho chuka hai ({outcome}). Dhanyavaad.",
+  "already_resolved": "Is delivery ke liye aapka request pehle se darj hai. Badalna ho toh naya din aur slot, naya address, ya return likhein.",
   "write_error": "Maaf kijiye, abhi booking confirm nahi ho paayi. Kripya thodi der mein phir se HAAN bhejein.",
   "reason_not_ordered": "aapne order nahi kiya tha",
   "reason_not_wanted": "ab nahi chahiye",
   "slot_morning": "subah",
   "slot_afternoon": "dopahar",
-  "slot_evening": "shaam"
+  "slot_evening": "shaam",
+  "weekdays": "Mon Tue Wed Thu Fri Sat Sun",
+  "months": "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec",
+  "still_sending": "Aapka pichhla request abhi courier ko bheja ja raha hai. Badalna ho toh ek minute baad phir se likhein."
 }

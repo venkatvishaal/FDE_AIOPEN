@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from app.clock import IST, freeze
 from app.desk import routes as desk_routes
 from app.desk.auth import auth_limiter
+from app.desk.metrics import compute_metrics_from_rows
 from app.outbox.queue import ActionConflict
 from app.tms.fake import FakeTMS
 
@@ -248,3 +249,45 @@ def test_two_agents_cannot_hold_the_same_chat(monkeypatch: Any) -> None:
         assert takeover("nobody", "") == 401
     assert state["conv"]["lock_by"] == "asha"
     assert state["audits"] == [("desk_takeover", "asha")]
+
+
+def test_desk_pages_searches_and_shows_every_tile(monkeypatch: Any) -> None:
+    state = _setup_desk_env(monkeypatch)
+    monkeypatch.setenv("JUDGE_PASSWORD", "judge-pass-1")
+    from app.config import get_settings
+    from app.main import app
+
+    get_settings.cache_clear()
+    calls: list[dict[str, Any]] = []
+    row = state["conv"]
+    row["cutoff"] = {"tone": "risk", "width_pct": 50, "label": "At risk", "time_label": "1 h 0 m"}
+    monkeypatch.setattr(
+        desk_routes, "list_conversations_db", lambda **kw: calls.append(kw) or [row] * kw["limit"]
+    )
+    monkeypatch.setattr(
+        desk_routes,
+        "load_metrics",
+        lambda: compute_metrics_from_rows([], outbound_messages=0, llm_calls_today=0),
+    )
+    with TestClient(app) as client:
+        assert "judge-pass-1" in client.get("/").text
+        page = client.get("/desk?status=desk&page=2&q=%201001%20", auth=("judge", "judge-pass-1"))
+    assert page.status_code == 200
+    assert calls == [{"status": "desk", "limit": 51, "offset": 50, "q": "1001"}]
+    assert page.text.count("conv-row-head") == 50
+    assert "status=desk&amp;q=1001&amp;page=1" in page.text
+    assert "status=desk&amp;q=1001&amp;page=3" in page.text
+    for label in ("Re-attempts", "Returned", "Median to resolve"):
+        assert label in page.text
+
+
+def test_judge_login_is_off_without_a_password(monkeypatch: Any) -> None:
+    _setup_desk_env(monkeypatch)
+    monkeypatch.setenv("JUDGE_PASSWORD", "")
+    from app.config import get_settings
+    from app.main import app
+
+    get_settings.cache_clear()
+    with TestClient(app) as client:
+        assert "Desk login for judges" not in client.get("/").text
+        assert client.get("/desk", auth=("judge", "")).status_code == 401

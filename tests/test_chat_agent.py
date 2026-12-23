@@ -296,7 +296,7 @@ def test_yes_that_clashes_with_a_desk_action_writes_nothing(
     chat.say("tomorrow evening")
     before = dict(chat.conv)
     monkeypatch.setattr(routes, "enqueue", refuse)
-    assert "already scheduled" in chat.say("yes")[0]
+    assert "already recorded" in chat.say("yes")[0]
     assert chat.conv == before
 
 
@@ -306,9 +306,36 @@ def test_model_sees_nothing_while_an_address_is_expected(chat: Chat, draft: bool
         chat.say(ADDRESS + "60001")
     else:
         chat.conv["reason_code"] = "ADDRESS_ISSUE"
-    chat.say("come to Shanti Niketan behind Ganesh temple Andheri")
-    assert chat.prompts == []
+    asked = chat.say("come to Shanti Niketan behind Ganesh temple Andheri")
+    assert "pincode" in asked[0].lower()
+    assert chat.conv["state"] == "awaiting_reply"
+    chat.say("near the old mill")
     assert chat.conv["state"] == "desk"
+    assert chat.prompts == []
+
+
+def test_hello_on_an_address_problem_is_asked_again_not_handed_over(chat: Chat) -> None:
+    chat.conv["reason_code"] = "ADDRESS_ISSUE"
+    assert "pincode" in chat.say("hello?")[0].lower()
+    assert chat.conv["state"] == "awaiting_reply"
+
+
+def test_change_after_a_confirmed_booking_goes_to_the_desk(chat: Chat) -> None:
+    chat.say("tomorrow evening")
+    chat.say("yes")
+    booked = len(chat.writes)
+    # Not confirmed by the courier yet: ask the customer to wait.
+    assert "still being sent" in chat.say("cancel that, bring it day after tomorrow morning")[0]
+    assert chat.conv["state"] == "awaiting_confirm"
+
+    chat.conv.update(state="resolved", outcome="reattempt_scheduled")
+    thanks = chat.say("ok thanks")[0]
+    assert "already recorded" in thanks and "_" not in thanks
+    assert chat.conv["state"] == "resolved"
+
+    chat.say("cancel that, bring it day after tomorrow morning")
+    assert (chat.conv["state"], chat.conv["outcome"]) == ("desk", "change_requested")
+    assert len(chat.writes) == booked
 
 
 def test_open_page_can_fetch_a_desk_reply(chat: Chat) -> None:

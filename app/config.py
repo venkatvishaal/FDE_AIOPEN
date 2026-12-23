@@ -18,9 +18,9 @@ class Settings(BaseSettings):
     APP_ENV: Literal["local", "prod"] = "local"
     BASE_URL: str = "http://localhost:8000"
 
-    # Neon Lakebase Postgres
-    # DATABASE_URL uses the pooled (-pooler) endpoint for app traffic.
-    # DATABASE_URL_UNPOOLED uses the direct endpoint for migrations and session-level ops.
+    # Supabase Postgres, both through the shared pooler (the direct host is IPv6-only).
+    # DATABASE_URL: transaction mode, port 6543, for app traffic.
+    # DATABASE_URL_UNPOOLED: session mode, port 5432, for migrations.
     DATABASE_URL: str = ""
     DATABASE_URL_UNPOOLED: str = ""
 
@@ -48,6 +48,8 @@ class Settings(BaseSettings):
     DESK_PASSWORD: str = ""
     # One login per desk agent, as JSON: {"asha": "password"}. Takeover locks need this.
     DESK_USERS: dict[str, str] = {}
+    # Login "judge", printed on the public landing page. Empty turns it off.
+    JUDGE_PASSWORD: str = ""
     ADMIN_TOKEN: str = ""
     WEBHOOK_PATH_TOKEN: str = ""
 

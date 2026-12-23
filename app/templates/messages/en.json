@@ -10,7 +10,7 @@
   "address_updated": "Done. Your updated address for {brand} ({item}, AWB ending {awb_last4}) is queued with the courier.",
   "prepaid_requested": "Done. We have requested an online payment link from our system for your {brand} order ({item}, AWB ending {awb_last4}).",
   "rto_initiated": "Done. We have recorded the return request for your {brand} order ({item}, AWB ending {awb_last4}).",
-  "sunday_offer": "We do not deliver on Sundays. Would Monday, {next_date} ({slot}) work for you? Reply YES to confirm or pick another day.",
+  "sunday_offer": "We do not deliver on Sundays. Would {next_date} ({slot}) work for you? Reply YES to confirm or pick another day.",
   "ask_pincode": "That pincode ({pincode}) could not be verified as serviceable. Please share a valid 6-digit pincode.",
   "step_up_verify": "For your safety, this pincode ({pincode}) is in a different region. Please share the last 4 digits of the mobile number registered on this order.",
   "ask_address": "Please share the full delivery address including house/flat number, a nearby landmark, and the 6-digit pincode.",
@@ -26,11 +26,14 @@
   "handoff_desk": "Our support desk team will follow up on your {brand} order ({item}, AWB ending {awb_last4}). Thank you for your patience.",
   "clarify": "Please tell us a day (today, tomorrow, or day after tomorrow) and a slot (morning, afternoon, or evening), share an updated address, or reply if you prefer online payment or return.",
   "cancelled": "No problem. Please share another delivery day and slot (morning, afternoon, or evening), or tell us how you would like to proceed.",
-  "already_resolved": "This delivery request is already scheduled ({outcome}). Thank you.",
+  "already_resolved": "Your request for this delivery is already recorded. If you want to change it, tell us the new day and slot, the new address, or that you want to return it.",
   "write_error": "Sorry, we could not confirm your request right now. Please try replying YES again shortly.",
   "reason_not_ordered": "not ordered by you",
   "reason_not_wanted": "no longer wanted",
   "slot_morning": "morning",
   "slot_afternoon": "afternoon",
-  "slot_evening": "evening"
+  "slot_evening": "evening",
+  "weekdays": "Mon Tue Wed Thu Fri Sat Sun",
+  "months": "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec",
+  "still_sending": "Your last request is still being sent to the courier. If you want to change it, please write again in a minute."
 }

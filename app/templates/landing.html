@@ -12,8 +12,13 @@
     <a class="btn" href="/desk">Open the desk (sample data)</a>
     <a class="btn btn-outline" href="/try-chat">Try a customer chat</a>
   </div>
-  <p class="meta" style="margin:12px 0 0;">
-    Desk login uses HTTP Basic auth for the sample tenant (username: <strong>desk</strong>; password configured via <code>DESK_PASSWORD</code>).
+  {% if judge_password %}
+  <p style="margin:12px 0 0;">
+    Desk login for judges: username <strong>judge</strong>, password <strong>{{ judge_password }}</strong>
+  </p>
+  {% endif %}
+  <p class="meta" style="margin:8px 0 0;">
+    This is a public demo and anyone with the desk login can read the chats. Do not type real personal details.
   </p>
 </div>
 

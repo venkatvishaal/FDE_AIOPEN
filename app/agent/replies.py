@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -33,6 +34,14 @@ def load_messages(lang: str) -> dict[str, str]:
 
 def slot_label(lang: str, slot: str) -> str:
     return load_messages(lang).get(f"slot_{slot}", slot)
+
+
+def date_label(lang: str, iso_date: str) -> str:
+    """A stored date as people say it: 2026-12-25 becomes "Fri 25 Dec"."""
+    day = date.fromisoformat(iso_date)
+    messages = load_messages(lang)
+    weekday = messages["weekdays"].split()[day.weekday()]
+    return f"{weekday} {day.day} {messages['months'].split()[day.month - 1]}"
 
 
 def reason_label(lang: str, reason: str) -> str:

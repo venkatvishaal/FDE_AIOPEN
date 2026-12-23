@@ -460,3 +460,20 @@ h3 { font-size: 16px; line-height: 24px; font-weight: 600; margin: 0 0 8px; }
 @media (prefers-reduced-motion: reduce) {
   .lock-badge, .strip-fill { transition: none; }
 }
+
+.desk-search,
+.pager {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+}
+
+.desk-search .desk-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.pager {
+  justify-content: space-between;
+}

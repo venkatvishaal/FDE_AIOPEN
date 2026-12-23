@@ -52,29 +52,30 @@ def compute_metrics_from_rows(
     resolve_minutes: list[float] = []
 
     for row in conversations:
+        n = int(row.get("n", 1))  # load_metrics groups identical rows
         state = str(row.get("state") or "")
         outcome = str(row.get("outcome") or "")
 
         if state in {"new", "contacted", "awaiting_reply", "awaiting_confirm"}:
-            open_cnt += 1
+            open_cnt += n
         elif state == "desk":
-            desk_cnt += 1
+            desk_cnt += n
         elif state == "opted_out":
-            opted_out_cnt += 1
+            opted_out_cnt += n
         elif state == "resolved":
             if outcome == "rto_initiated":
-                rto_cnt += 1
+                rto_cnt += n
             else:
-                rescued_cnt += 1
-                sample_rescued += bool(row.get("is_sample"))
+                rescued_cnt += n
+                sample_rescued += n * bool(row.get("is_sample"))
                 if outcome == "reattempt_scheduled":
-                    reattempt_cnt += 1
+                    reattempt_cnt += n
 
         resolved_at: datetime | None = row.get("resolved_at")
         attempted_at: datetime | None = row.get("attempted_at")
         if resolved_at is not None and attempted_at is not None:
             mins = max(0.0, (resolved_at - attempted_at).total_seconds() / 60.0)
-            resolve_minutes.append(mins)
+            resolve_minutes.extend([mins] * n)
 
     med_mins = round(float(median(resolve_minutes)), 1) if resolve_minutes else None
     msg_cost = outbound_messages * WHATSAPP_UTILITY_INR_PER_MSG
@@ -103,9 +104,12 @@ def load_metrics() -> Metrics:
     with get_conn() as conn:
         conv_rows = conn.execute(
             """
-            SELECT c.state, c.outcome, c.resolved_at, n.attempted_at, n.is_sample
+            SELECT c.state, c.outcome, c.resolved_at, n.is_sample,
+                   CASE WHEN c.resolved_at IS NOT NULL THEN n.attempted_at END AS attempted_at,
+                   count(*) AS n
             FROM conversation c
             JOIN ndr n ON n.ndr_id = c.ndr_id
+            GROUP BY 1, 2, 3, 4, 5
             """
         ).fetchall()
         msg_row = conn.execute(

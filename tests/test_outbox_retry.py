@@ -9,7 +9,12 @@ import respx
 
 from app.clock import IST, freeze
 from app.outbox.queue import build_signed_intent
-from app.outbox.writer import MAX_ATTEMPTS, RETRY_BACKOFF_SECONDS, process_once
+from app.outbox.writer import (
+    MAX_ATTEMPTS,
+    RETRY_BACKOFF_SECONDS,
+    _already_applied,
+    process_once,
+)
 from app.tms.bucket import TokenBucket
 from app.tms.client import TMSClient
 from app.tms.fake import FakeTMS
@@ -276,3 +281,60 @@ def test_one_broken_send_does_not_stop_the_queue(error: Exception) -> None:
         stats = process_once(store=store, client=Flaky(), signing_key=TEST_KEY)
     assert (stats["retried"], stats["confirmed"]) == (1, 1)
     assert store.intents[intents[0]["intent_id"]]["attempts"] == 1
+
+
+def test_lost_reply_is_confirmed_from_the_shipment_without_a_second_write() -> None:
+    class LostReplyTMS(FakeTMS):
+        """The write lands, but the answer never arrives."""
+
+        def reattempt(self, *args: Any, **kwargs: Any) -> Any:
+            super().reattempt(*args, **kwargs)
+            raise httpx.ReadTimeout("lost", request=httpx.Request("POST", "https://fake.tms"))
+
+    now = datetime(2026, 12, 21, 11, 0, tzinfo=IST)
+    store, tms = InMemoryOutboxStore(), LostReplyTMS()
+    with freeze(now):
+        store.add(
+            build_signed_intent(
+                "conv-1",
+                {"ndr_id": "NDR1", "awb": "DLV1"},
+                {"type": "reattempt", "date": "2026-12-23", "slot": "morning"},
+                key=TEST_KEY,
+            )
+        )
+        ts = now.timestamp()
+        process_once(store=store, client=tms, signing_key=TEST_KEY, clock=lambda: ts)
+        stats = process_once(store=store, client=tms, signing_key=TEST_KEY, clock=lambda: ts + 60)
+    assert stats["confirmed"] == 1
+    assert len(tms.write_log) == 1
+    assert store.conv_states["conv-1"] == "resolved"
+
+
+@pytest.mark.parametrize(
+    ("action", "shipment", "applied"),
+    [
+        (
+            {"type": "reattempt", "date": "2026-12-23", "slot": "morning"},
+            {
+                "status": "REATTEMPT_SCHEDULED",
+                "next_attempt": {"date": "2026-12-23", "slot": "evening"},
+            },
+            False,
+        ),
+        ({"type": "reattempt", "date": "2026-12-23", "slot": "morning"}, {"status": "NDR"}, False),
+        (
+            {"type": "address_update", "line1": "1 A St", "landmark": None, "pincode": "400013"},
+            {"address": {"line1": "1 A St", "landmark": "", "pincode": "400013"}},
+            True,
+        ),
+        ({"type": "prepaid"}, {"payment_mode": "COD"}, False),
+        ({"type": "prepaid"}, {"payment_mode": "PREPAID"}, True),
+        ({"type": "rto", "reason": "not_wanted"}, {"status": "RTO_INITIATED"}, True),
+        ({"type": "opt_out"}, {"opted_out": False}, False),
+        ({"type": "opt_out"}, {"opted_out": True}, True),
+    ],
+)
+def test_shipment_must_match_the_action(
+    action: dict[str, Any], shipment: dict[str, Any], applied: bool
+) -> None:
+    assert _already_applied(shipment, action) is applied

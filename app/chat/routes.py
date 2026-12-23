@@ -22,6 +22,7 @@ from app.chat.channel import (
     send_bot_message,
 )
 from app.clock import IST, now_ist
+from app.config import get_settings
 from app.db.repo import (
     get_conversation_by_token,
     get_pii,
@@ -177,6 +178,8 @@ def _load_agent(conv: dict[str, Any], history: list[dict[str, Any]]) -> AgentSta
         partial_address=saved.get("partial_address"),
         awaiting_step_up=bool(saved.get("awaiting_step_up")),
         step_up_passed=bool(saved.get("step_up_passed")),
+        in_flight=bool(saved.get("in_flight")) and conv["state"] == "awaiting_confirm",
+        asked_address_again=bool(saved.get("asked_address_again")),
         customer_turns=[m["text"] for m in history if m["author"] == "customer"],
     )
 
@@ -190,7 +193,7 @@ def landing_page(request: Request) -> HTMLResponse:
     return templates.TemplateResponse(
         request=request,
         name="landing.html",
-        context={"samples": samples},
+        context={"samples": samples, "judge_password": get_settings().JUDGE_PASSWORD},
     )
 
 
@@ -291,7 +294,7 @@ def post_customer_message(token: str, body: MessageIn) -> MessagesResponse:
                 }
             )
         )
-        reply = render_message(agent.language, "already_resolved", outcome="resolved")
+        reply = render_message(agent.language, "already_resolved")
         return MessagesResponse(messages=[_serialize_message(send_bot_message(conv["id"], reply))])
 
     if queued or agent.state not in {"resolved", "opted_out"}:
@@ -309,6 +312,7 @@ def post_customer_message(token: str, body: MessageIn) -> MessagesResponse:
                 "partial_address": agent.partial_address,
                 "awaiting_step_up": agent.awaiting_step_up,
                 "step_up_passed": agent.step_up_passed,
+                "asked_address_again": agent.asked_address_again,
                 "in_flight": in_flight,
             },
             loaded_lock_until=conv.get("lock_until"),

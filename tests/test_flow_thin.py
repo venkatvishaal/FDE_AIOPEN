@@ -168,7 +168,7 @@ def test_thin_chat_flow_with_enqueued_outbox(monkeypatch: Any) -> None:
         # Turn 1: "kal shaam" -> confirm prompt, nothing enqueued yet
         r1 = client.post(f"/c/{store['conv']['token']}/messages", json={"text": "kal shaam"})
         assert r1.status_code == 200
-        assert "2026-12-22" in r1.json()["messages"][0]["text"]
+        assert "Tue 22 Dec" in r1.json()["messages"][0]["text"]
         assert store["conv"]["state"] == "awaiting_confirm"
         assert store["enqueued"] == []
 

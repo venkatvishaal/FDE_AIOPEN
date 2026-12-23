@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 from typing import Any
@@ -13,6 +14,10 @@ logger = logging.getLogger(__name__)
 
 # 2,000 NDRs / 50 per page = 40 pages. 2.5s spacing keeps polling <= 24 req/min (< 28 cap).
 PAGE_INTERVAL_SECONDS = 2.5
+
+# Hash of each page as last saved. Saving 2,000 unchanged rows every cycle would use most of the
+# free database traffic (5 GB a month).
+_saved_pages: dict[int, str] = {}
 
 
 def _extract_items(payload: dict[str, Any]) -> list[dict[str, Any]]:
@@ -50,13 +55,18 @@ def run_once(
         items = _extract_items(payload)
         pages_fetched += 1
 
-        batch_seen, batch_created = upsert_ndr_batch(
-            items,
-            tenant=tenant,
-            phone_salt=settings.PII_HASH_SALT,
-        )
-        seen += batch_seen
-        created += batch_created
+        digest = hashlib.sha256(json.dumps(items, sort_keys=True).encode()).hexdigest()
+        if _saved_pages.get(page) == digest:
+            seen += len(items)
+        else:
+            batch_seen, batch_created = upsert_ndr_batch(
+                items,
+                tenant=tenant,
+                phone_salt=settings.PII_HASH_SALT,
+            )
+            _saved_pages[page] = digest
+            seen += batch_seen
+            created += batch_created
 
         next_page = payload.get("next_page")
         page = int(next_page) if next_page is not None else None

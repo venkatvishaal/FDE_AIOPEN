@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from typing import Literal
 
 import psycopg
-from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -18,6 +18,7 @@ from app.agent.scheduler import scheduler_loop
 from app.chat.routes import router as chat_router
 from app.config import get_settings
 from app.db.conn import check_db, close_pool
+from app.db.repo import reset_sample_chats
 from app.desk.routes import router as desk_router
 from app.llm.cache import PostgresLLMCache
 from app.logging import configure_logging
@@ -88,12 +89,22 @@ app.include_router(desk_router)
 app.include_router(webhook_router)
 
 
-@app.get("/admin/audit/verify")
-def admin_audit_verify(x_admin_token: str | None = Header(default=None)) -> dict[str, object]:
+def require_admin(x_admin_token: str | None = Header(default=None)) -> None:
     expected = get_settings().ADMIN_TOKEN
-    if not expected or not x_admin_token or not hmac.compare_digest(x_admin_token, expected):
+    if not expected or not hmac.compare_digest((x_admin_token or "").encode(), expected.encode()):
         raise HTTPException(status_code=401, detail="Unauthorized")
+
+
+@app.get("/admin/audit/verify", dependencies=[Depends(require_admin)])
+def admin_audit_verify() -> dict[str, object]:
     return audit.verify_db()
+
+
+@app.post("/admin/reset-demo", dependencies=[Depends(require_admin)])
+def admin_reset_demo() -> dict[str, int]:
+    count = reset_sample_chats()
+    audit.append("demo_reset", "samples", {"count": count}, actor="admin")
+    return {"reset": count}
 
 
 @app.exception_handler(psycopg.OperationalError)

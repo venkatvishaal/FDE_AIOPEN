@@ -7,12 +7,16 @@
       <a href="/" style="color:var(--ink);">Dellivery NDR desk</a>
       {% if has_sample %}<span class="badge">Sample</span>{% endif %}
     </div>
-    <div class="kpi-bar" aria-label="Desk metrics">
+    <div class="kpi-bar" id="kpi-bar" aria-label="Desk metrics">
       {% if metrics %}
       <div class="kpi-tile"><span class="kpi-val">{{ metrics.open }}</span><span class="kpi-label">Open</span></div>
       <div class="kpi-tile"><span class="kpi-val" style="color:var(--rescued);">{{ metrics.rescued }}</span><span class="kpi-label">Rescued</span></div>
+      <div class="kpi-tile"><span class="kpi-val">{{ metrics.reattempt_booked }}</span><span class="kpi-label">Re-attempts</span></div>
+      <div class="kpi-tile"><span class="kpi-val">{{ metrics.rto }}</span><span class="kpi-label">Returned</span></div>
       <div class="kpi-tile"><span class="kpi-val" style="color:var(--returned);">{{ metrics.desk_queue }}</span><span class="kpi-label">Desk</span></div>
       <div class="kpi-tile"><span class="kpi-val">{{ metrics.opted_out }}</span><span class="kpi-label">Opted out</span></div>
+      {% set mins = metrics.median_minutes_to_resolve %}
+      <div class="kpi-tile"><span class="kpi-val">{% if mins is none %}&ndash;{% else %}{{ (mins // 60) | int }} h {{ (mins % 60) | int }} m{% endif %}</span><span class="kpi-label" title="Median time from the failed delivery to a confirmed outcome">Median to resolve</span></div>
       <div class="kpi-tile"><span class="kpi-val">Rs {{ metrics.cost_per_rescue_inr_est }}</span><span class="kpi-label" title="{{ metrics.cost_note }}">Est./rescue (samples)</span></div>
       <div class="kpi-tile"><span class="kpi-val">{{ metrics.llm_calls_today }}</span><span class="kpi-label">Model calls</span></div>
       {% else %}
@@ -28,24 +32,46 @@
         <a class="filter-tab {% if status == 'desk' %}active{% endif %}" href="/desk?status=desk">Desk</a>
         <a class="filter-tab {% if status == 'resolved' %}active{% endif %}" href="/desk?status=resolved">Done</a>
       </nav>
+      <form class="desk-search" action="/desk" method="get" role="search">
+        <input type="hidden" name="status" value="{{ status }}">
+        <input class="desk-input" type="search" name="q" value="{{ q }}" maxlength="40" aria-label="Search by AWB or NDR number" placeholder="AWB, or its last 4">
+        <button class="btn btn-outline" type="submit">Search</button>
+      </form>
 
+      {% set here = {"status": status, "q": q} %}
+      <div id="conv-list"
+        hx-get="/desk?{{ dict(here, page=page) | urlencode }}"
+        hx-trigger="every 30s"
+        hx-select="#conv-list"
+        hx-select-oob="#kpi-bar"
+        hx-target="#conv-list"
+        hx-swap="outerHTML">
       {% if error %}
       <div class="alert-error" style="margin:12px;">{{ error }}</div>
+      {% elif not conversations and q %}
+      <p class="muted" style="padding:16px;">No shipment matches "{{ q }}". <a href="/desk?status={{ status }}">Clear search</a></p>
+      {% elif not conversations and page > 1 %}
+      <p class="muted" style="padding:16px;">Nothing on this page. <a href="/desk?status={{ status }}">Back to page 1</a></p>
+      {% elif not conversations and status != "open" %}
+      <p class="muted" style="padding:16px;">Nothing here yet.</p>
       {% elif not conversations %}
       <p class="muted" style="padding:16px;">No open NDRs. New ones arrive within a minute of the courier's update.</p>
       {% else %}
         {% for c in conversations %}
         <button
           type="button"
+          id="row-{{ c.id }}"
           class="conv-row {% if selected and selected.id == c.id %}selected{% endif %}"
           hx-get="/desk/partials/conversation/{{ c.id }}"
           hx-target="#detail-pane"
+          hx-select="unset"
+          hx-select-oob="unset"
           hx-swap="innerHTML">
           <div class="conv-row-head">
             <strong>{{ c.brand }}</strong>
             <span class="meta">{{ c.language | upper }} &middot; Attempt {{ c.attempt_no }}</span>
           </div>
-          <div class="meta">{{ c.reason_code }} {% if c.is_sample %}&middot; Sample{% endif %}</div>
+          <div class="meta">AWB &hellip;{{ (c.awb or "")[-4:] }} &middot; {{ c.reason_code }} {% if c.is_sample %}&middot; Sample{% endif %}</div>
           <div class="conv-snippet">{{ c.last_text or "No messages yet" }}</div>
           <div class="strip-wrap">
             <div class="strip-track" aria-hidden="true">
@@ -55,7 +81,15 @@
           </div>
         </button>
         {% endfor %}
+        {% if page > 1 or has_next %}
+        <nav class="pager" aria-label="Pages">
+          {% if page > 1 %}<a class="btn btn-outline" href="/desk?{{ dict(here, page=page - 1) | urlencode }}">Previous</a>{% endif %}
+          <span class="meta">Page {{ page }}</span>
+          {% if has_next %}<a class="btn btn-outline" href="/desk?{{ dict(here, page=page + 1) | urlencode }}">Next</a>{% endif %}
+        </nav>
+        {% endif %}
       {% endif %}
+      </div>
     </aside>
 
     <section id="detail-pane" class="desk-detail-pane" aria-label="Conversation detail">
@@ -67,4 +101,15 @@
     </section>
   </div>
 </div>
+<script>
+  // Keep the open chat highlighted when a row is clicked and after the list refreshes.
+  let openRow = document.querySelector(".conv-row.selected")?.id;
+  const markOpenRow = () => document.querySelectorAll(".conv-row").forEach(
+    (row) => row.classList.toggle("selected", row.id === openRow));
+  document.addEventListener("click", (event) => {
+    const row = event.target.closest(".conv-row");
+    if (row) { openRow = row.id; markOpenRow(); }
+  });
+  document.addEventListener("htmx:afterSettle", markOpenRow);
+</script>
 {% endblock %}

@@ -33,10 +33,10 @@ def _require_direct_url() -> str:
 
 
 def _new_pool(url: str) -> Pool:
-    """Open connections kept for reuse: a new one costs several round trips to Neon.
+    """Open connections kept for reuse: a new one costs several round trips.
 
     Disables server-side prepared statements (prepare_threshold=None) because
-    Neon's pooled endpoint runs PgBouncer in transaction mode.
+    the pooled endpoint runs in transaction mode.
     """
     return ConnectionPool(
         url,
@@ -81,7 +81,7 @@ def close_pool() -> None:
 
 @contextmanager
 def get_direct_conn() -> Iterator[psycopg.Connection[dict[str, Any]]]:
-    """Open a direct (unpooled) Neon Postgres connection for migrations and DDL."""
+    """Open a session-level Postgres connection for migrations and DDL."""
     with psycopg.connect(
         _require_direct_url(),
         row_factory=dict_row,
@@ -91,7 +91,7 @@ def get_direct_conn() -> Iterator[psycopg.Connection[dict[str, Any]]]:
 
 
 def check_db() -> bool:
-    """Return True if the pooled Neon Postgres endpoint answers SELECT 1."""
+    """Return True if the pooled Postgres endpoint answers SELECT 1."""
     try:
         with get_conn() as conn:
             row = conn.execute("SELECT 1 AS ok").fetchone()

@@ -13,6 +13,7 @@ from datetime import timedelta
 from typing import Any
 
 import httpx
+import psycopg
 import pytest
 
 from app.agent.scheduler import run_tick
@@ -22,11 +23,15 @@ from app.config import get_settings
 from app.db import repo
 from app.db.conn import close_pool, get_conn, get_direct_conn
 from app.db.migrate import migrate
-from app.desk.routes import api_takeover
+from app.desk.metrics import load_metrics
+from app.desk.routes import api_takeover, list_conversations_db
 from app.llm.client import ModelIntent
 from app.outbox.queue import ActionConflict, enqueue
 from app.outbox.writer import process_once
+from app.security import audit
+from app.tms import poller
 from app.tms.fake import FakeTMS
+from app.tools.copy_db import copy_all
 
 TEST_URL = os.environ.get("TEST_DATABASE_URL", "")
 pytestmark = pytest.mark.skipif(not TEST_URL, reason="TEST_DATABASE_URL is not set")
@@ -178,6 +183,11 @@ def test_booking_again_after_lost_replies_reuses_the_key(expired: bool) -> None:
                 raise httpx.ReadTimeout("reply lost after the write was applied")
             return result
 
+        def get_shipment(self, awb: str) -> dict[str, Any]:
+            if self.lost:
+                raise httpx.ReadTimeout("reads are down too")
+            return super().get_shipment(awb)
+
     ndr_id, awb = _ids()
     repo.upsert_ndr_batch([_event(ndr_id, awb)])
     conv_id, ndr = str(_chat(ndr_id)["id"]), {"ndr_id": ndr_id, "awb": awb}
@@ -231,3 +241,129 @@ def test_a_slow_turn_cannot_undo_a_stop_or_takeover(
         assert (after["owner"], after["lock_by"]) == ("desk", "asha")
         assert after["lock_until"] > now_ist() + timedelta(minutes=10)
         assert say("tomorrow morning") == []
+
+
+def _samples(count: int) -> list[tuple[str, str]]:
+    """Make `count` fresh NDRs the only samples."""
+    ids = [_ids() for _ in range(count)]
+    repo.upsert_ndr_batch([_event(ndr_id, awb) for ndr_id, awb in ids])
+    with get_conn() as conn:
+        conn.execute("UPDATE ndr SET is_sample = ndr_id = ANY(%s)", ([i[0] for i in ids],))
+    return ids
+
+
+def _write_in(ndr_id: str) -> None:
+    conv = _chat(ndr_id)
+    repo.start_conversation(str(conv["id"]), "hi")
+    repo.add_message(str(conv["id"]), "in", "customer", "hello")
+
+
+def test_try_chat_offers_unused_samples_first() -> None:
+    (used, _), (fresh, _) = _samples(2)
+    _write_in(used)
+    assert {repo.get_random_sample_token() for _ in range(15)} == {_chat(fresh)["token"]}
+    assert [s["ndr_id"] for s in repo.list_sample_previews()] == [fresh, used]
+    _write_in(fresh)
+    assert repo.get_random_sample_token() is not None
+
+
+def test_reset_reopens_used_samples_but_not_stops_returns_or_actions_being_sent() -> None:
+    (booked, awb), (stopped, awb2), (returned, awb3), (sending, awb4) = _samples(4)
+    (real, _) = _ids()
+    repo.upsert_ndr_batch([_event(real, real)])
+    for ndr_id in (booked, stopped, returned, sending, real):
+        _write_in(ndr_id)
+    _book(booked, awb, BOOKING)
+    _book(stopped, awb2, {"type": "opt_out"})
+    _book(returned, awb3, RETURN)
+    enqueue(str(_chat(sending)["id"]), {"ndr_id": sending, "awb": awb4}, BOOKING)
+    token = _chat(booked)["token"]
+
+    assert repo.reset_sample_chats() == 1
+    chat_row = _chat(booked)
+    assert (chat_row["state"], chat_row["outcome"], chat_row["token"]) == ("new", None, token)
+    assert repo.list_messages(str(chat_row["id"])) == []
+    assert _chat(stopped)["state"] == "opted_out"
+    assert _chat(returned)["outcome"] == "rto_initiated"
+    for ndr_id in (stopped, returned, sending, real):
+        assert repo.list_messages(str(_chat(ndr_id)["id"])) != []
+    # The same slot can be booked again.
+    _book(booked, awb, BOOKING)
+    assert _chat(booked)["state"] == "resolved"
+
+
+def test_desk_list_searches_every_status_and_pages_without_overlap() -> None:
+    ndr_id, awb = _ids()
+    repo.upsert_ndr_batch([_event(ndr_id, awb.upper())])
+    _book(ndr_id, awb.upper(), RETURN)
+    assert [r["ndr_id"] for r in list_conversations_db(q=awb[-12:])] == [ndr_id]
+    assert list_conversations_db(q="%") == []
+
+    repo.upsert_ndr_batch([_event(*_ids()) for _ in range(3)])
+    first = list_conversations_db(limit=2)
+    second = list_conversations_db(limit=2, offset=2)
+    assert not {r["id"] for r in first} & {r["id"] for r in second}
+
+
+def test_metrics_count_grouped_rows() -> None:
+    before = load_metrics()
+    ids = [_ids() for _ in range(3)]
+    repo.upsert_ndr_batch([_event(*i) for i in ids])
+    _book(*ids[0], RETURN)
+    after = load_metrics()
+    assert (after.open - before.open, after.rto - before.rto) == (2, 1)
+
+
+def test_every_table_has_row_level_security() -> None:
+    with get_conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT relname FROM pg_class
+            WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND NOT relrowsecurity
+            """
+        ).fetchall()
+    assert rows == []
+
+
+def test_copy_keeps_the_audit_chain_and_refuses_a_used_database() -> None:
+    ndr_id, awb = _ids()
+    repo.upsert_ndr_batch([_event(ndr_id, awb)])
+    _book(ndr_id, awb, {"type": "opt_out"})
+    params = psycopg.conninfo.conninfo_to_dict(TEST_URL)
+    name = f"copy_{uuid.uuid4().hex}"
+    new_url = psycopg.conninfo.make_conninfo(**{**params, "dbname": name})
+    with psycopg.connect(TEST_URL, autocommit=True) as admin:
+        admin.execute(f"CREATE DATABASE {name}")
+    try:
+        os.environ["DATABASE_URL"] = os.environ["DATABASE_URL_UNPOOLED"] = new_url
+        get_settings.cache_clear()
+        close_pool()
+        migrate()
+        counts = copy_all(TEST_URL, new_url)
+        assert counts["ndr"] > 0 and counts["opt_out"] > 0
+        assert _chat(ndr_id)["state"] == "opted_out"
+        assert audit.verify_db()["ok"]
+        audit.append("after_copy", "x")
+        assert audit.verify_db()["ok"]
+        with pytest.raises(SystemExit):
+            copy_all(TEST_URL, new_url)
+    finally:
+        close_pool()
+        with psycopg.connect(TEST_URL, autocommit=True) as admin:
+            admin.execute(f"DROP DATABASE {name} WITH (FORCE)")
+
+
+def test_unchanged_pages_are_not_saved_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(poller, "_saved_pages", {})
+    saves: list[int] = []
+    monkeypatch.setattr(
+        poller, "upsert_ndr_batch", lambda items, **_kw: saves.append(len(items)) or (len(items), 0)
+    )
+    tms = FakeTMS()
+    tms.create_sandbox_ndr("ADDRESS_ISSUE", "en", "Asha")
+    for _ in range(2):
+        assert poller.run_once(client=tms, page_delay_sec=0)["seen"] == 1
+    assert saves == [1]
+    tms.create_sandbox_ndr("ADDRESS_ISSUE", "en", "Ravi")
+    poller.run_once(client=tms, page_delay_sec=0)
+    assert saves == [1, 2]

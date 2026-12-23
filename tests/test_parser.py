@@ -133,3 +133,15 @@ def test_refused_day_is_not_booked(
     res = parse(text)
     assert res.intent == "reattempt"
     assert (res.day_offset, res.weekday, res.slot) == (day_offset, weekday, slot)
+
+
+@pytest.mark.parametrize(
+    ("text", "intent"),
+    [
+        ("Useless service, but please deliver tomorrow morning", "reattempt"),
+        ("useless people, come tomorrow", "abusive"),
+        ("useless people, not tomorrow morning", "abusive"),
+    ],
+)
+def test_angry_message_with_a_day_and_slot_is_a_booking(text: str, intent: str) -> None:
+    assert parse(text).intent == intent

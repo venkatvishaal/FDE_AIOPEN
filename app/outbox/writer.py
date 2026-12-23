@@ -8,6 +8,7 @@ from typing import Any
 
 import httpx
 
+from app.agent.replies import date_label
 from app.chat.channel import render_message, send_bot_message, slot_label
 from app.clock import now_ist
 from app.db.conn import get_conn
@@ -207,7 +208,7 @@ class PostgresOutboxStore:
                 brand=conv_info["brand"],
                 item=conv_info["item_name"] or "package",
                 awb_last4=str(conv_info["awb"])[-4:],
-                date=str(action["date"]),
+                date=date_label(lang, str(action["date"])),
                 slot=slot_label(lang, str(action["slot"])),
             )
             send_bot_message(intent["conversation_id"], msg)
@@ -250,6 +251,29 @@ def _dispatch_write(client: Any, intent: dict[str, Any]) -> tuple[int, dict[str,
     raise IntentRejected(f"unsupported_action:{action_type}")
 
 
+def _already_applied(shipment: dict[str, Any], action: dict[str, Any]) -> bool:
+    """True if the shipment already shows this action, so a lost reply needs no second send."""
+    kind = action["type"]
+    status = str(shipment.get("status") or "")
+    if kind == "reattempt":
+        booked = shipment.get("next_attempt") or {}
+        return status == "REATTEMPT_SCHEDULED" and (booked.get("date"), booked.get("slot")) == (
+            action["date"],
+            action["slot"],
+        )
+    if kind == "address_update":
+        address = shipment.get("address") or {}
+        return all(
+            (address.get(k) or None) == (action.get(k) or None)
+            for k in ("line1", "landmark", "pincode")
+        )
+    if kind == "prepaid":
+        return str(shipment.get("payment_mode") or "").upper() == "PREPAID"
+    if kind == "rto":
+        return status.startswith("RTO")
+    return kind == "opt_out" and shipment.get("opted_out") is True
+
+
 def process_once(
     *,
     store: Any | None = None,
@@ -276,12 +300,14 @@ def process_once(
             logger.warning(json.dumps({"event": "intent_rejected", "intent_id": iid}))
             continue
 
-        # After a timeout, always check shipment state before retrying.
+        # After a timeout the write may have landed: confirm it from the shipment if so.
         prev_error = str(intent.get("last_error") or "")
         if prev_error.startswith("timeout:"):
             try:
-                active_client.get_shipment(str(intent["awb"]))
+                shipment = active_client.get_shipment(str(intent["awb"]))
+                applied = _already_applied(shipment, intent["action"])
             except Exception as read_exc:
+                applied = False
                 logger.warning(
                     json.dumps(
                         {
@@ -291,6 +317,13 @@ def process_once(
                         }
                     )
                 )
+
+            if applied:
+                active_store.mark_confirmed(
+                    intent, attempts=int(intent["attempts"]), http_status=200
+                )
+                stats["confirmed"] += 1
+                continue
 
         next_attempt = int(intent.get("attempts") or 0) + 1
         try:

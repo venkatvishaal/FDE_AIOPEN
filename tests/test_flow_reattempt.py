@@ -35,7 +35,7 @@ def test_t1_normal_reattempt_flow() -> None:
             enqueue_fn=enqueue,
         )
         assert conv.state == "awaiting_confirm"
-        assert "2026-12-23" in r1[0]
+        assert "Wed 23 Dec" in r1[0]
         assert "subah" in r1[0]
         assert enqueued == []
 

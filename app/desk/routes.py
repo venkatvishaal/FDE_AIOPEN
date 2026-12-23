@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime, timedelta
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
@@ -24,6 +24,8 @@ from app.tms.client import get_tms_client
 
 templates = Jinja2Templates(directory="app/templates")
 router = APIRouter()
+
+PAGE_SIZE = 50
 
 DeskUser = Annotated[str, Depends(require_desk_auth)]
 
@@ -77,15 +79,22 @@ def _status_clause(status: str) -> str:
     return "c.state IN ('new', 'contacted', 'awaiting_reply', 'awaiting_confirm')"
 
 
-def list_conversations_db(status: str = "open", limit: int = 50) -> list[dict[str, Any]]:
+def list_conversations_db(
+    status: str = "open", limit: int = 50, offset: int = 0, q: str = ""
+) -> list[dict[str, Any]]:
+    """One page of chats. A search looks in every status."""
     where = _status_clause(status)
+    params: list[Any] = []
+    if q:
+        where = "(strpos(n.awb, %s) > 0 OR strpos(n.ndr_id, %s) > 0)"
+        params = [q.upper(), q.upper()]
     now = now_ist()
     with get_conn() as conn:
         rows = conn.execute(
             f"""
             SELECT c.id, c.ndr_id, c.language, c.state, c.owner, c.outcome,
                    c.lock_by, c.lock_until,
-                   n.brand, n.reason_code, n.attempt_no, n.attempted_at, n.is_sample,
+                   n.awb, n.brand, n.reason_code, n.attempt_no, n.attempted_at, n.is_sample,
                    (SELECT m.text FROM message m WHERE m.conversation_id = c.id
                     ORDER BY m.created_at DESC LIMIT 1) AS last_text,
                    (SELECT m.created_at FROM message m WHERE m.conversation_id = c.id
@@ -93,10 +102,10 @@ def list_conversations_db(status: str = "open", limit: int = 50) -> list[dict[st
             FROM conversation c
             JOIN ndr n ON n.ndr_id = c.ndr_id
             WHERE {where}
-            ORDER BY n.attempt_no DESC, n.attempted_at DESC
-            LIMIT %s
+            ORDER BY n.attempt_no DESC, n.attempted_at DESC, n.ndr_id
+            LIMIT %s OFFSET %s
             """,
-            (min(max(limit, 1), 200),),
+            (*params, min(max(limit, 1), 200), max(offset, 0)),
         ).fetchall()
 
     out: list[dict[str, Any]] = []
@@ -216,18 +225,28 @@ def _format_refusal(decision: Ask | Refuse | Handoff) -> str:
 def desk_page(
     request: Request,
     user: DeskUser,
-    status: str = Query(default="open"),
+    status: Literal["open", "desk", "resolved"] = Query(default="open"),
+    page: int = Query(default=1, ge=1, le=1000),
+    q: str = Query(default="", max_length=40),
 ) -> HTMLResponse:
+    q = q.strip()
+    has_next = False
     try:
-        convs = list_conversations_db(status=status, limit=50)
+        convs = list_conversations_db(
+            status=status, limit=PAGE_SIZE + 1, offset=(page - 1) * PAGE_SIZE, q=q
+        )
+        has_next = len(convs) > PAGE_SIZE
+        convs = convs[:PAGE_SIZE]
         metrics = load_metrics()
         error = None
     except Exception:
         convs = []
         metrics = None
-        error = "Could not load conversations. Retrying in 10 s."
+        error = "Could not load conversations. Trying again every 30 seconds."
 
-    selected = get_conversation_detail_db(convs[0]["id"]) if convs else None
+    # The 30 s refresh swaps only the list and the numbers, so it skips the open chat.
+    refresh = "hx-request" in request.headers
+    selected = get_conversation_detail_db(convs[0]["id"]) if convs and not refresh else None
     has_sample = any(c.get("is_sample") for c in convs)
     return templates.TemplateResponse(
         request=request,
@@ -235,6 +254,9 @@ def desk_page(
         context={
             "user": user,
             "status": status,
+            "page": page,
+            "q": q,
+            "has_next": has_next,
             "conversations": convs,
             "selected": selected,
             "metrics": metrics,

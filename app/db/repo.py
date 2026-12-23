@@ -192,17 +192,31 @@ def count_ndrs() -> int:
         return int(row["cnt"]) if row else 0
 
 
+# A chat nobody has written in yet and the bot can still answer.
+_UNUSED_SQL = """
+    (c.state IN ('new', 'awaiting_reply') OR (c.state = 'desk' AND c.outcome = 'no_reply'))
+    AND (c.lock_until IS NULL OR c.lock_until < now())
+    AND NOT EXISTS (
+        SELECT 1 FROM message m WHERE m.conversation_id = c.id AND m.author = 'customer'
+    )
+    AND NOT EXISTS (
+        SELECT 1 FROM opt_out o JOIN pii_vault p ON p.phone_hash = o.phone_hash
+        WHERE p.ndr_id = c.ndr_id
+    )
+"""
+
+
 def mark_sample_ndrs(limit: int = 30) -> list[dict[str, Any]]:
-    """Mark up to `limit` open NDRs as sample (newest second attempts first)."""
+    """Mark up to `limit` unused open NDRs as sample (newest second attempts first)."""
     with get_conn() as conn:
         with conn.transaction():
             rows = conn.execute(
-                """
+                f"""
                 SELECT n.ndr_id, n.awb, n.brand, n.item_name, n.city, n.reason_code,
                        c.language, c.token
                 FROM ndr n
                 JOIN conversation c ON c.ndr_id = n.ndr_id
-                WHERE n.status = 'open'
+                WHERE n.status = 'open' AND {_UNUSED_SQL}
                 ORDER BY n.attempt_no DESC, n.attempted_at DESC, n.ndr_id ASC
                 LIMIT %s
                 """,
@@ -217,15 +231,66 @@ def mark_sample_ndrs(limit: int = 30) -> list[dict[str, Any]]:
             return list(rows)
 
 
+def reset_sample_chats() -> int:
+    """Make used sample chats new again. Returns how many were reset.
+
+    Opted-out and returned parcels stay shut, and an action still being sent is left alone.
+    """
+    with get_conn() as conn:
+        with conn.transaction():
+            ids = [
+                r["id"]
+                for r in conn.execute(
+                    """
+                    SELECT c.id FROM conversation c
+                    JOIN ndr n ON n.ndr_id = c.ndr_id
+                    WHERE n.is_sample AND c.state <> 'opted_out'
+                      AND c.outcome IS DISTINCT FROM 'superseded'
+                      AND EXISTS (SELECT 1 FROM message m WHERE m.conversation_id = c.id)
+                      AND NOT EXISTS (
+                          SELECT 1 FROM opt_out o JOIN pii_vault p ON p.phone_hash = o.phone_hash
+                          WHERE p.ndr_id = c.ndr_id
+                      )
+                      AND NOT EXISTS (
+                          SELECT 1 FROM action_intent a WHERE a.awb = n.awb
+                            AND (a.status IN ('approved', 'queued', 'sent')
+                                 OR (a.status = 'confirmed' AND a.action->>'type' = 'rto'))
+                      )
+                    FOR UPDATE OF c
+                    """
+                ).fetchall()
+            ]
+            conn.execute("DELETE FROM message WHERE conversation_id = ANY(%s)", (ids,))
+            conn.execute(
+                """
+                UPDATE action_intent SET status = 'superseded'
+                WHERE conversation_id = ANY(%s) AND status = 'confirmed'
+                """,
+                (ids,),
+            )
+            conn.execute(
+                """
+                UPDATE conversation
+                SET state = 'new', owner = 'bot', outcome = NULL, resolved_at = NULL,
+                    reminded_at = NULL, agent_state = NULL, lock_by = NULL, lock_until = NULL,
+                    address_changes = 0
+                WHERE id = ANY(%s)
+                """,
+                (ids,),
+            )
+    return len(ids)
+
+
 def get_random_sample_token() -> str | None:
+    """An unused sample chat, or any sample once all of them are used."""
     with get_conn() as conn:
         row = conn.execute(
-            """
+            f"""
             SELECT c.token
             FROM ndr n
             JOIN conversation c ON c.ndr_id = n.ndr_id
             WHERE n.is_sample = true
-            ORDER BY random()
+            ORDER BY ({_UNUSED_SQL}) DESC, random()
             LIMIT 1
             """
         ).fetchone()
@@ -235,13 +300,13 @@ def get_random_sample_token() -> str | None:
 def list_sample_previews(limit: int = 6) -> list[dict[str, Any]]:
     with get_conn() as conn:
         rows = conn.execute(
-            """
+            f"""
             SELECT n.ndr_id, n.brand, n.item_name, n.cod_amount, n.reason_code,
                    n.attempt_no, c.language, c.token, c.state
             FROM ndr n
             JOIN conversation c ON c.ndr_id = n.ndr_id
             WHERE n.is_sample = true
-            ORDER BY n.attempt_no DESC, n.attempted_at DESC, n.ndr_id ASC
+            ORDER BY ({_UNUSED_SQL}) DESC, n.attempt_no DESC, n.attempted_at DESC, n.ndr_id ASC
             LIMIT %s
             """,
             (limit,),
