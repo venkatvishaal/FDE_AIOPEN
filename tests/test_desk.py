@@ -315,6 +315,10 @@ def test_a_lapsed_lock_offers_takeover_again(monkeypatch: Any) -> None:
             page = client.get(url, auth=("desk", "desk-pass-123456")).text
             assert shown in page
             assert hidden not in page
+            # Replies and write actions are offered only to whoever holds the lock.
+            assert ("<fieldset disabled>" in page) is (minutes < 0)
+        state["conv"].update(lock_by="someone else", lock_until=now + timedelta(minutes=5))
+        assert "<fieldset disabled>" in client.get(url, auth=("desk", "desk-pass-123456")).text
 
 
 def test_timeline_merges_messages_actions_and_desk_events_in_order() -> None:

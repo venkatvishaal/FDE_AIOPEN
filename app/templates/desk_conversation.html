@@ -1,4 +1,5 @@
 {% set locked = conv.lock_until and conv.lock_until > now %}
+{% set mine = locked and conv.lock_by == user %}
 <div id="conv-detail" data-conv-id="{{ conv.id }}">
   <a href="/desk" class="back-link-mobile" onclick="event.preventDefault(); showDetail(false)">Back to list</a>
 
@@ -30,8 +31,6 @@
     </div>
   </div>
 
-  <div id="desk-feedback" role="status"></div>
-
   <div class="thread" aria-label="Conversation messages">
     {% for m in conv.messages %}
     <div class="bubble {% if m.author == 'customer' %}bubble-customer{% elif m.author == 'desk' %}bubble-desk{% else %}bubble-bot{% endif %} {% if conv.language in ['hi', 'ta'] %}bubble-indic{% endif %}"><div class="bubble-author">{{ m.author | capitalize }}</div>
@@ -43,15 +42,16 @@
   </div>
 
   <div class="action-bar">
-    {% if locked and conv.lock_by == user %}
+    {% if mine %}
     <button type="button" class="btn btn-outline" onclick="deskTakeover('{{ conv.id }}')">Keep for 15 more min</button>
     <button type="button" class="btn btn-outline" onclick="deskRelease('{{ conv.id }}')">Release to bot</button>
     {% else %}
     <button type="button" class="btn btn-outline" onclick="deskTakeover('{{ conv.id }}')">Take over</button>
     {% endif %}
-    <span class="meta">Desk actions go through the same policy gate and HMAC signer.</span>
+    <span class="meta">{% if mine %}Desk actions go through the same policy gate and HMAC signer.{% else %}Take over this chat to reply or act.{% endif %}</span>
   </div>
 
+  <fieldset{% if not mine %} disabled{% endif %}>
   <form onsubmit="deskSendMsg(event, '{{ conv.id }}')" class="composer-form" style="margin-top:12px;">
     <input id="desk-msg-input" class="desk-input" type="text" name="text" maxlength="1000" autocomplete="off" aria-label="Reply as desk" placeholder="Reply as desk (promise words blocked by policy)">
     <button type="submit" class="btn">Send reply</button>
@@ -83,6 +83,7 @@
     </form>
     <p class="meta" style="margin:8px 0 0;">Check who you are talking to before changing an address.</p>
   </div>
+  </fieldset>
 
   <details style="margin-top:16px;" open>
     <summary><strong>Shipment timeline</strong></summary>
@@ -118,4 +119,6 @@
     <p class="meta">No write intents recorded (no write).</p>
     {% endif %}
   </div>
+
+  <div id="desk-feedback" role="status"></div>
 </div>

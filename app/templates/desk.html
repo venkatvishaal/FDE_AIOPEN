@@ -140,14 +140,18 @@
     box.className = isErr ? "alert-error" : "alert-ok";
     box.textContent = text;
     el.replaceChildren(box);
-    el.scrollIntoView({ block: "nearest" });
   }
-  // One path for every desk write: say it is going, send it, reload the chat, say how it went.
+  let pressed;  // Enter in a form also clicks its submit button
+  pane.addEventListener("click", (event) => { pressed = event.target.closest("button"); }, true);
+  const BUSY = { takeover: "Taking over", release: "Releasing", messages: "Sending", actions: "Sending to TMS" };
+  // One path for every desk write: the button says it is going, then the chat reloads with the result.
   async function deskPost(id, path, body, done) {
     const isOpen = () => document.getElementById("conv-detail")?.dataset.convId === id;
     const buttons = [...pane.querySelectorAll("button")];
     buttons.forEach((b) => { b.disabled = true; });
-    showDeskMsg("Sending\u2026", false);
+    const button = pressed, label = button.textContent;
+    button.textContent = BUSY[path];
+    document.getElementById("desk-feedback").replaceChildren();
     try {
       const r = await fetch(`/desk/api/conversations/${id}/${path}`, {
         method: "POST",
@@ -169,6 +173,7 @@
       if (isOpen()) showDeskMsg("No answer from the server. Reload the page before trying again.", true);
     } finally {
       buttons.forEach((b) => { b.disabled = false; });
+      button.textContent = label;
     }
   }
   const deskTakeover = (id) => deskPost(id, "takeover", null,
@@ -181,6 +186,12 @@
     const text = document.getElementById("desk-msg-input").value.trim();
     if (text) deskPost(id, "messages", { text }, () => "Reply sent.");
   }
-  document.addEventListener("htmx:afterSettle", markOpenRow);
+  let shownChat;
+  document.addEventListener("htmx:afterSettle", () => {
+    markOpenRow();
+    const id = document.getElementById("conv-detail")?.dataset.convId;
+    if (id !== shownChat) pane.scrollTop = 0;  // another chat starts at its top; a reload stays put
+    shownChat = id;
+  });
 </script>
 {% endblock %}
