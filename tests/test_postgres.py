@@ -17,7 +17,7 @@ from app.config import get_settings
 from app.db import repo
 from app.db.conn import close_pool, get_conn, get_direct_conn
 from app.db.migrate import migrate
-from app.outbox.queue import enqueue
+from app.outbox.queue import ActionConflict, enqueue
 from app.outbox.writer import process_once
 from app.tms.fake import FakeTMS
 
@@ -25,6 +25,7 @@ TEST_URL = os.environ.get("TEST_DATABASE_URL", "")
 pytestmark = pytest.mark.skipif(not TEST_URL, reason="TEST_DATABASE_URL is not set")
 
 BOOKING = {"type": "reattempt", "date": "2026-12-23", "slot": "morning"}
+RETURN = {"type": "rto", "reason": "not_wanted"}
 
 
 @pytest.fixture(autouse=True)
@@ -116,6 +117,34 @@ def test_new_ndr_for_the_same_awb_replaces_the_old_chat() -> None:
     assert _chat(other)["state"] == "new"
 
 
+@pytest.mark.parametrize("sent", [True, False])
+@pytest.mark.parametrize("action", [BOOKING, RETURN])
+def test_return_is_final_for_a_later_ndr_of_the_same_parcel(
+    action: dict[str, Any], sent: bool
+) -> None:
+    old, awb = _ids()
+    new, _ = _ids()
+    repo.upsert_ndr_batch([_event(old, awb)])
+    if sent:
+        _book(old, awb, RETURN)
+    else:
+        enqueue(str(_chat(old)["id"]), {"ndr_id": old, "awb": awb}, RETURN)
+    repo.upsert_ndr_batch([_event(new, awb, attempt_no=2)])
+    with pytest.raises(ActionConflict) as exc:
+        _book(new, awb, action)
+    assert exc.value.reason == ("return_is_final" if sent else "action_in_progress")
+
+
+def test_booking_again_under_a_new_ndr_is_allowed() -> None:
+    old, awb = _ids()
+    new, _ = _ids()
+    repo.upsert_ndr_batch([_event(old, awb)])
+    first = _book(old, awb, BOOKING)
+    repo.upsert_ndr_batch([_event(new, awb, attempt_no=2)])
+    assert _book(new, awb, BOOKING) != first
+    assert _chat(new)["state"] == "resolved"
+
+
 def test_connections_are_reused_and_a_dead_one_is_replaced() -> None:
     def pid() -> int:
         with get_conn() as conn:
@@ -123,8 +152,9 @@ def test_connections_are_reused_and_a_dead_one_is_replaced() -> None:
         assert row is not None
         return int(row["pid"])
 
-    first = pid()
-    assert pid() == first
+    # The pool may open a second connection while the first is still starting.
+    used = {pid() for _ in range(10)}
+    assert len(used) <= 2
     with get_direct_conn() as conn:
-        conn.execute("SELECT pg_terminate_backend(%s)", (first,))
-    assert pid() != first
+        conn.execute("SELECT pg_terminate_backend(p) FROM unnest(%s::int[]) AS p", (list(used),))
+    assert pid() not in used

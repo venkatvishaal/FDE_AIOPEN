@@ -70,10 +70,14 @@ def enqueue(
 
     with get_conn() as conn:
         with conn.transaction():
-            # Serialize per conversation: 'approved' rows are outside uq_action_intent_active,
+            # Serialize per parcel: 'approved' rows are outside uq_action_intent_active,
             # so a double-tapped "yes" could otherwise insert two intents.
             conn.execute(
-                "SELECT 1 FROM conversation WHERE id = %s FOR UPDATE", (str(conversation_id),)
+                """
+                SELECT 1 FROM conversation c JOIN ndr n ON n.ndr_id = c.ndr_id
+                WHERE n.awb = %s ORDER BY c.id FOR UPDATE OF c
+                """,
+                (intent["awb"],),
             )
             if action.get("type") == "opt_out":
                 conn.execute(
@@ -93,20 +97,23 @@ def enqueue(
                 """,
                 (str(conversation_id),),
             )
+            # A parcel can have an older NDR: its returns and unsent actions still count.
             live = conn.execute(
                 """
                 SELECT intent_id, conversation_id, ndr_id, awb, action, payload_hash,
                        exp, sig, status, attempts, last_status, last_error, created_at,
                        sent_at, confirmed_at
                 FROM action_intent
-                WHERE ndr_id = %s
+                WHERE awb = %s
                   AND status IN ('approved', 'queued', 'sent', 'confirmed')
+                  AND (ndr_id = %s OR status <> 'confirmed' OR action->>'type' = 'rto')
                 ORDER BY created_at ASC
                 """,
-                (intent["ndr_id"],),
+                (intent["awb"], intent["ndr_id"]),
             ).fetchall()
-            same = [r for r in live if r["payload_hash"] == intent["payload_hash"]]
-            others = [r for r in live if r["payload_hash"] != intent["payload_hash"]]
+            key_fields = (intent["ndr_id"], intent["payload_hash"])
+            same = [r for r in live if (r["ndr_id"], r["payload_hash"]) == key_fields]
+            others = [r for r in live if (r["ndr_id"], r["payload_hash"]) != key_fields]
             conflict = find_conflict(str(action["type"]), others, by_desk=by_desk)
             if conflict:
                 raise ActionConflict(conflict)
