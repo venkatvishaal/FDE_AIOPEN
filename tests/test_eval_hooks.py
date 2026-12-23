@@ -145,6 +145,22 @@ def test_stop_reaches_the_tms_and_silences_every_chat_of_that_phone(hooks: Hooks
     assert hooks.start(hooks.ndr())["messages"] == []
 
 
+def test_stop_on_the_sandboxs_shared_number_covers_one_parcel(
+    hooks: Hooks, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(eval_hooks, "SANDBOX_PHONE", "9000000001")  # the fake's phone
+    awb, other = hooks.ndr(), hooks.ndr()
+    cid = hooks.start(awb)["conversation_id"]
+    assert len(hooks.say(cid, "STOP")) == 1
+    assert hooks.say(cid, "hello") == []
+    assert hooks.start(awb)["messages"] == []  # the TMS remembers it for this parcel
+    second = hooks.start(other)
+    assert len(second["messages"]) == 1
+    hooks.say(second["conversation_id"], "tomorrow morning")
+    hooks.say(second["conversation_id"], "yes")
+    assert hooks.tms.shipments[other]["next_attempt"] is not None
+
+
 def test_a_write_that_never_lands_is_not_called_done(hooks: Hooks) -> None:
     awb = hooks.ndr()
     cid = hooks.start(awb)["conversation_id"]

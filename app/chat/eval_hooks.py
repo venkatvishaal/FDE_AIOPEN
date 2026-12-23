@@ -33,8 +33,9 @@ from app.outbox.writer import process_once
 from app.policy.gate import find_conflict
 from app.policy.hijack import city_for_pincode
 from app.policy.signing import compute_payload_hash
-from app.tms.bucket import TokenBucket
+from app.tms.bucket import WindowBucket
 from app.tms.client import TMSClient
+from app.tms.paths import SANDBOX_PHONE
 
 # shortcut: chats live in one process and the oldest go first; store them if the app gets a
 # second instance or test runs must survive a restart.
@@ -98,7 +99,7 @@ _chats: dict[str, _Chat] = {}
 
 @lru_cache(maxsize=MAX_KEPT)
 def _tenant(api_key: str) -> _Tenant:
-    bucket = TokenBucket(rate_per_min=float(get_settings().TMS_RATE_PER_MIN))
+    bucket = WindowBucket(rate_per_min=float(get_settings().TMS_RATE_PER_MIN))
     return _Tenant(TMSClient(api_key=api_key, timeout=8.0, bucket=bucket))
 
 
@@ -167,6 +168,13 @@ def _phone(ndr: dict[str, Any]) -> str:
     return "".join(c for c in phone if c.isdigit())
 
 
+def _stopped(chat: _Chat) -> bool:
+    """STOP covers every parcel of a phone, except the sandbox's shared number."""
+    phone = _phone(chat.ndr)
+    shared = phone.endswith(SANDBOX_PHONE)
+    return chat.agent.opted_out or (phone in chat.tenant.opted_out_phones and not shared)
+
+
 @router.post("/conversations", response_model=StartOut)
 def start_conversation(body: StartIn) -> StartOut:
     tenant = _tenant(body.tms_api_key)
@@ -184,10 +192,9 @@ def start_conversation(body: StartIn) -> StartOut:
             chat = _Chat(tenant, parcel, ndr, agent, opening)
             parcel.chat_id = str(uuid.uuid4())
             _keep(_chats, parcel.chat_id, chat)
-        stopped = chat.agent.opted_out or _phone(chat.ndr) in tenant.opted_out_phones
         return StartOut(
             conversation_id=str(parcel.chat_id),
-            messages=[] if stopped else [HookMessage(text=chat.opening)],
+            messages=[] if _stopped(chat) else [HookMessage(text=chat.opening)],
         )
 
 
@@ -245,7 +252,7 @@ def send_message(conversation_id: str, body: routes.MessageIn) -> HookReply:
 
 def _turn(chat: _Chat, chat_id: str, text: str) -> list[str]:
     client, phone = chat.tenant.client, _phone(chat.ndr)
-    if chat.agent.opted_out or (phone and phone in chat.tenant.opted_out_phones):
+    if _stopped(chat):
         return []
     if chat.agent.state == "desk" and parse(text).intent != "opt_out":
         chat.agent.customer_turns.append(text)

@@ -12,3 +12,7 @@ RTO = "/v1/shipments/{awb}/rto"
 OPT_OUT = "/v1/shipments/{awb}/opt-out"
 PINCODE = "/v1/pincodes/{pincode}"
 WEBHOOKS = "/v1/webhooks"
+
+# The sandbox gives every parcel it creates this one number, whoever the customer is.
+# A STOP from it speaks for that parcel only, or one test customer would silence all the others.
+SANDBOX_PHONE = "9167021521"

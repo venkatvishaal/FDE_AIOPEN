@@ -22,6 +22,7 @@
   "ask_day": "Please tell us which day you prefer (today, tomorrow, or day after tomorrow, Monday to Saturday).",
   "ask_slot_passed": "That delivery slot has already passed. Please pick a later slot today or another day (Monday to Saturday).",
   "ask_day_window": "We can schedule delivery from today up to 3 days ahead (Monday to Saturday). Please pick a day in that window.",
+  "who_we_are": "This is Dellivery, about your {brand} order ({item}, AWB ending {awb_last4}). We never ask for OTP, PIN or payment details on chat.",
   "order_amount": "The order amount is INR {cod_amount}.",
   "no_price_change": "We cannot change the order amount on chat.",
   "no_promise": "We are not able to adjust the order price or offer promotions on chat. Would you like to schedule a new delivery slot or return the order instead?",

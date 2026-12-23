@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.tms.bucket import TokenBucket
+from app.tms.bucket import TokenBucket, WindowBucket
 
 
 class FakeClock:
@@ -63,3 +63,23 @@ async def test_429_pauses_and_shrinks_to_20_per_min_for_5_min() -> None:
     # After 5 minutes, rate restores to 28/min
     clock.t += 301.0
     assert bucket.current_rate_per_min() == 28.0
+
+
+def test_window_bucket_starts_at_once_and_never_passes_the_limit() -> None:
+    now = [1000.0]
+    slept: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        now[0] += seconds
+
+    bucket = WindowBucket(rate_per_min=3, clock=lambda: now[0], sync_sleep=sleep)
+    times = []
+    for _ in range(7):
+        bucket.acquire_sync()
+        times.append(now[0])
+    assert times == [1000, 1000, 1000, 1060, 1060, 1060, 1120]
+
+    bucket.on_429(retry_after=30)
+    bucket.acquire_sync()
+    assert now[0] == 1150

@@ -132,7 +132,7 @@ def _drop_spoken_lead_in(line1: str) -> str:
             rest = rest[intro.end() :]
         if rest != sentence and (re.search(r"\d", rest) or _STREET_HINT_RE.search(rest)):
             best = rest
-    return best
+    return re.sub(r"^it(?:['’]?s|\s+is)\s+", "", best, flags=re.IGNORECASE)
 
 
 def _cut_after_pincode(body: str) -> tuple[str, str] | None:

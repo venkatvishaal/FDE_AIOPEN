@@ -532,13 +532,18 @@ def handle_turn(
         conv.bot_messages.append(reply)
         return [reply]
 
-    # A question about money does not take back the booking on offer: answer, then ask again.
+    # A question about money, or about who we are, does not take back the action on offer.
     offer = conv.pending_action if conv.state == "awaiting_confirm" else None
-    if intent == "cost_question" or (intent == "discount_or_refund" and offer):
-        key = "order_amount" if intent == "cost_question" else "no_price_change"
+    if intent in {"cost_question", "who_question"} or (intent == "discount_or_refund" and offer):
+        key = {"cost_question": "order_amount", "who_question": "who_we_are"}.get(
+            intent, "no_price_change"
+        )
         if intent == "discount_or_refund":
             conv.outcome = "no_promise"
-        ask = _confirm_prompt(conv, offer) if offer else render_safe(conv.language, "clarify")
+        if offer:
+            ask = _confirm_prompt(conv, offer)
+        else:
+            ask = render_safe(conv.language, "ask_address" if expects_address else "clarify", **fmt)
         reply = f"{render_safe(conv.language, key, **fmt)} {ask}"
         conv.bot_messages.append(reply)
         return [reply]

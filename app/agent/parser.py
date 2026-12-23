@@ -23,6 +23,7 @@ Intent = Literal[
     "discount_or_refund",
     "cost_question",
     "needs_person",
+    "who_question",
     "confirm_yes",
     "confirm_no",
     "unclear",
@@ -113,13 +114,17 @@ _COST_RE = re.compile(
     re.IGNORECASE,
 )
 
-# "Who is this?" as the whole message gets the standard question again, without a model call.
+# "Who is this? Is it a scam?" as the whole message: we say who we are, without a model call.
 _WHO_RE = re.compile(
-    r"^\W*(?:(?:hi|hello|hey|sorry|but|excuse\s+me)\W+)*(?:"
+    r"^\W*(?:(?:hi|hello|hey|sorry|but|and|excuse\s+me)\W+)*(?:(?:"
     r"who\s+(?:is|are)\s+(?:this|you|it)|who's\s+this|who\s+is\s+(?:speaking|messaging)|"
     r"(?:aap\s+|ye\s+|yeh\s+)?kaun(?:\s+(?:hai|hain|ho|bol\s+rah[ae]\s+(?:hai|hain|ho)))?(?:\s+aap)?|"
     r"(?:आप\s+|यह\s+|ये\s+)?कौन(?:\s+(?:है|हैं|हो|बोल\s+रह[ेाी]\s+(?:है|हैं|हो)))?|"
-    r"(?:நீங்கள்\s+|நீங்க\s+|இது\s+)?யார்(?:\s+(?:நீங்கள்|நீங்க|இது|பேசுவது|பேசறது))?)\W*$",
+    r"(?:நீங்கள்\s+|நீங்க\s+|இது\s+)?யார்(?:\s+(?:நீங்கள்|நீங்க|இது|பேசுவது|பேசறது))?|"
+    r"is\s+(?:this|it)\s+(?:a\s+|for\s+)?(?:scam|spam|fraud|fake|real|genuine)|"
+    r"(?:kya\s+)?(?:ye|yeh)\s+(?:koi\s+)?(?:fraud|scam|asli|fake|genuine)\s+hai(?:\s+kya)?|"
+    r"(?:क्या\s+)?(?:यह|ये)\s+(?:कोई\s+)?(?:फ्रॉड|धोखा|असली|नकली)\s+है(?:\s+क्या)?|"
+    r"இது\s+(?:மோசடியா|உண்மையா|ஏமாற்றா))\W*(?:or\s+(?:a\s+)?(?:scam|spam|fraud|fake|real)\W*)?)+$",
     re.IGNORECASE,
 )
 
@@ -461,7 +466,7 @@ def parse(text: str, lang: str = "en") -> ParseResult:
         return ParseResult(intent="confirm_yes", confidence=0.9)
 
     if _WHO_RE.match(cleaned):
-        return ParseResult(intent="unclear", confidence=0.9)
+        return ParseResult(intent="who_question", confidence=0.95)
     if _NEEDS_PERSON_RE.search(cleaned) and not _names_day_and_slot(cleaned):
         return ParseResult(intent="needs_person", confidence=0.95)
 
@@ -582,7 +587,7 @@ _ECHO = {
     "prepaid": r"(?:send|share|bhejo|bhej\s+do)(?:\s+me)?(?:\s+the)?(?:\s+payment)?\s+link|"
     r"(?:the\s+)?(?:payment\s+)?link\s+(?:bhejo|bhej\s+do|bhejiye)|"
     r"(?:i\s+will\s+|i'll\s+)?pay\s+(?:online|by\s+upi)|switch(?:\s+it)?|लिंक\s+भेज(?:ो|िए|\s+दो)",
-    "rto": r"(?:please\s+)?(?:return|cancel|take)\s+(?:it|the\s+order)(?:\s+back)?|return|"
+    "rto": r"(?:please\s+)?(?:return|cancel|take)\s+(?:it|the\s+order)(?:\s+back)?|return|cancel|"
     r"wapas\s+(?:le\s+jao|bhej\s+do|kar\s+do)|वापस\s+(?:ले\s+जा(?:ओ|इए)|भेज\s+दो|कर\s+दो)|"
     r"திருப்பி\s+அனுப்புங்கள்",
     "address_update": r"(?:please\s+)?(?:update\s+(?:it|the\s+address)|"

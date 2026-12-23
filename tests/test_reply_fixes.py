@@ -200,6 +200,7 @@ def _model(reply: str | None) -> LLMClient:
         ("COD_NOT_READY", "can I pay by UPI?", "yes send the link", "prepaid"),
         ("CUSTOMER_REFUSED", "I never ordered this", "yes return it", "rto"),
         ("CUSTOMER_REFUSED", "please cancel it", "yes go ahead and cancel it", "rto"),
+        ("CUSTOMER_REFUSED", "please cancel it", "haan kar do cancel", "rto"),
     ],
 )
 def test_a_yes_that_repeats_the_offer_confirms(
@@ -443,6 +444,8 @@ def test_yes_deliver_there_confirms_the_address() -> None:
         "aap kaun bol rahe ho?",
         "आप कौन बोल रहे हैं?",
         "நீங்கள் யார்?",
+        "Who is this? Is this a scam?",
+        "ye fraud hai kya?",
     ],
 )
 def test_who_is_this_is_answered_without_the_model(text: str) -> None:
@@ -450,3 +453,10 @@ def test_who_is_this_is_answered_without_the_model(text: str) -> None:
     model = _model('{"intent":"needs_person","language":"en","confidence":0.9}')
     handle_turn(conv, text, NOW, llm_client=model)
     assert (conv.state, conv.decided_by_llm) == ("awaiting_confirm", 0)
+    assert "Dellivery" in conv.bot_messages[-1] and "OTP" in conv.bot_messages[-1]
+
+
+def test_its_is_not_part_of_the_address() -> None:
+    parsed = parse_address("It’s flat 1204, Lodha Heights, near Kamala Mills, Mumbai 400013")
+    assert parsed is not None
+    assert parsed.line1 == "flat 1204, Lodha Heights"
