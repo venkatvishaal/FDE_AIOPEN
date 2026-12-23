@@ -48,5 +48,17 @@
   "ask_pincode_missing": "Please also share the 6-digit pincode for this address.",
   "quick_replies": "tomorrow morning | tomorrow evening | day after tomorrow morning | yes",
   "reply_hint": "Type your reply, or STOP",
-  "send_failed": "Message not sent. Tap to retry."
+  "send_failed": "Message not sent. Tap to retry.",
+  "chat_title": "Order delivery update",
+  "back_home": "Back to home",
+  "verify_title": "Verify your order",
+  "label_brand": "Brand",
+  "label_item": "Item",
+  "label_cod": "COD amount",
+  "label_awb": "AWB (last 4)",
+  "never_ask": "We never ask for OTP, card details or fees.",
+  "label_chat": "Chat messages",
+  "label_quick_replies": "Quick replies",
+  "send": "Send",
+  "author_desk": "Desk"
 }

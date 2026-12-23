@@ -7,7 +7,7 @@
     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
       <h2 style="margin:0;">{{ conv.brand }} {% if conv.is_sample %}<span class="badge">Sample</span>{% endif %}</h2>
       <div style="display:flex; gap:8px; align-items:center;">
-        <span class="badge lock-badge {% if locked or conv.state == 'desk' %}badge-desk{% endif %}" id="lock-badge">
+        <span class="badge {% if locked or conv.state == 'desk' %}badge-desk{% endif %}" id="lock-badge">
           {% if locked %}Locked: {{ conv.lock_by }}{% elif conv.state == 'desk' %}Waiting for desk{% else %}Bot active{% endif %}
         </span>
         <span class="badge badge-{{ conv.cutoff.tone }}">{{ conv.cutoff.label }}</span>

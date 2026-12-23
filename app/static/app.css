@@ -115,10 +115,6 @@ h3 { font-size: 16px; line-height: 24px; font-weight: 600; margin: 0 0 8px; }
 .badge-returned { border-color: var(--returned); color: var(--returned); background: var(--paper); }
 .badge-desk { border-color: var(--desk); color: var(--desk); background: var(--paper); }
 
-.lock-badge {
-  transition: opacity 120ms ease;
-}
-
 .btn {
   display: inline-flex;
   align-items: center;
@@ -134,20 +130,15 @@ h3 { font-size: 16px; line-height: 24px; font-weight: 600; margin: 0 0 8px; }
   cursor: pointer;
 }
 
+.btn, .chip { transition: transform 120ms cubic-bezier(0.23, 1, 0.32, 1); }
 .btn:active:not(:disabled), .chip:active { transform: scale(0.97); }
-.btn:hover { opacity: 0.92; text-decoration: none; }
+.btn:hover { text-decoration: none; }
 .btn:disabled { opacity: 0.6; cursor: not-allowed; }
 
 .btn-outline {
   background: var(--paper);
   color: var(--desk);
   border: 1px solid var(--desk);
-}
-
-.btn-outline:hover:not(:disabled) {
-  background: var(--desk);
-  color: #FFFFFF;
-  text-decoration: none;
 }
 
 .btn-danger {
@@ -191,6 +182,8 @@ h3 { font-size: 16px; line-height: 24px; font-weight: 600; margin: 0 0 8px; }
 }
 
 .filter-tab {
+  display: flex;
+  align-items: center;
   padding: 10px 16px;
   font-size: 14px;
   font-weight: 500;
@@ -217,8 +210,15 @@ h3 { font-size: 16px; line-height: 24px; font-weight: 600; margin: 0 0 8px; }
   color: var(--ink);
 }
 
-.conv-row:hover, .conv-row.selected {
+.conv-row.selected {
   background: var(--panel);
+}
+
+/* A tap on a touch screen leaves :hover stuck, so only a real pointer gets it. */
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover:not(:disabled) { opacity: 0.92; }
+  .btn-outline:hover:not(:disabled) { background: var(--desk); color: #FFFFFF; }
+  .conv-row:hover { background: var(--panel); }
 }
 
 .conv-row-head {
@@ -254,7 +254,6 @@ h3 { font-size: 16px; line-height: 24px; font-weight: 600; margin: 0 0 8px; }
 
 .strip-fill {
   height: 100%;
-  transition: width 200ms ease;
 }
 
 .strip-desk { background: var(--desk); }
@@ -372,6 +371,10 @@ fieldset:disabled input, fieldset:disabled select { opacity: 0.6; cursor: not-al
   color: var(--ink);
 }
 
+/* The customer's own page puts their messages on the right, as chat apps do. */
+.chat-page .bubble-customer { align-self: flex-end; }
+.chat-page .bubble-bot, .chat-page .bubble-desk { align-self: flex-start; }
+
 .bubble-author {
   font-size: 12px;
   line-height: 16px;
@@ -471,6 +474,11 @@ button.alert-error { font: inherit; text-align: left; cursor: pointer; }
   .back-link-mobile { display: inline-block; }
 }
 
+/* Phones and touch screens: tap targets of at least 44 px */
+@media (max-width: 480px), (pointer: coarse) {
+  .btn, .chip, .filter-tab, .composer-form input, .desk-input { min-height: 44px; }
+}
+
 /* Responsive: 400 px mobile */
 @media (max-width: 480px) {
   .wrap { padding: 16px 12px; }
@@ -480,7 +488,7 @@ button.alert-error { font: inherit; text-align: left; cursor: pointer; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .lock-badge, .strip-fill { transition: none; }
+  .btn:active:not(:disabled), .chip:active { transform: none; }
 }
 
 .desk-search,

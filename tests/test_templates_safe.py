@@ -4,6 +4,8 @@ import json
 import re
 from pathlib import Path
 
+from jinja2 import Environment, FileSystemLoader
+
 from app.agent.parser import parse
 from app.agent.replies import is_allowed_payment_url
 from app.chat.channel import load_messages
@@ -58,3 +60,17 @@ def test_quick_replies_are_understood_in_every_language() -> None:
             ("reattempt", 2, "morning"),
             ("confirm_yes", None, None),
         ], lang
+
+
+def test_chat_page_labels_follow_the_customer_language() -> None:
+    page = Environment(loader=FileSystemLoader("app/templates"), autoescape=True)
+    english = load_messages("en")
+    for lang, html_lang in (("hi", "hi"), ("ta", "ta"), ("hinglish", "hi-Latn")):
+        ui = load_messages(lang)
+        assert ui.keys() == english.keys(), lang
+        conv = {"brand": "Plum", "cod_amount": 1, "awb_last4": "0001", "language": lang}
+        html = page.get_template("chat.html").render(conv=conv, messages=[], ui=ui)
+        assert f'<html lang="{html_lang}">' in html
+        assert ui["never_ask"] in html and "OTP" in ui["never_ask"]
+        for key in ("back_home", "verify_title", "never_ask", "send"):
+            assert f">{english[key]}<" not in html, (lang, key)

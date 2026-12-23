@@ -1,30 +1,31 @@
 {% extends "base.html" %}
-{% block title %}Order delivery update &middot; {{ conv.brand }}{% endblock %}
+{% block lang %}{{ "hi-Latn" if conv.language == "hinglish" else conv.language }}{% endblock %}
+{% block title %}{{ ui.chat_title }} &middot; {{ conv.brand }}{% endblock %}
 {% block body %}
 <main class="chat-page">
   <div style="margin-bottom:8px;">
-    <a href="/">Back to home</a>
+    <a href="/">{{ ui.back_home }}</a>
   </div>
 
-  <section class="panel-tinted" aria-label="Order verification details">
+  <section class="panel-tinted" aria-labelledby="verify-title">
     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-      <h1 style="margin:0; font-size:20px; line-height:28px;">Verify your order</h1>
+      <h1 id="verify-title" style="margin:0; font-size:20px; line-height:28px;">{{ ui.verify_title }}</h1>
       {% if conv.is_sample %}<span class="badge">Sample</span>{% endif %}
     </div>
     <dl class="verify-grid">
-      <div><dt>Brand</dt><dd>{{ conv.brand }}</dd></div>
-      <div><dt>Item</dt><dd>{{ conv.item_name or "Parcel" }}</dd></div>
-      <div><dt>COD amount</dt><dd>INR {{ conv.cod_amount }}</dd></div>
-      <div><dt>AWB (last 4)</dt><dd>{{ conv.awb_last4 }}</dd></div>
+      <div><dt>{{ ui.label_brand }}</dt><dd>{{ conv.brand }}</dd></div>
+      <div><dt>{{ ui.label_item }}</dt><dd>{{ conv.item_name or "Parcel" }}</dd></div>
+      <div><dt>{{ ui.label_cod }}</dt><dd>INR {{ conv.cod_amount }}</dd></div>
+      <div><dt>{{ ui.label_awb }}</dt><dd>{{ conv.awb_last4 }}</dd></div>
     </dl>
-    <p class="meta" style="margin:8px 0 0;">We never ask for OTP, card details or fees.</p>
+    <p class="meta" style="margin:8px 0 0;">{{ ui.never_ask }}</p>
   </section>
 
-  <section aria-label="Chat messages">
-    <div id="thread" class="thread" role="log" lang="{{ 'hi-Latn' if conv.language == 'hinglish' else conv.language }}">
+  <section aria-label="{{ ui.label_chat }}">
+    <div id="thread" class="thread" role="log">
       {% for m in messages %}
       <div class="bubble {% if m.author == 'customer' %}bubble-customer{% elif m.author == 'desk' %}bubble-desk{% else %}bubble-bot{% endif %} {% if conv.language in ['hi', 'ta'] %}bubble-indic{% endif %}">
-        {%- if m.author == 'desk' %}<div class="bubble-author">Desk</div>{% endif %}
+        {%- if m.author == 'desk' %}<div class="bubble-author">{{ ui.author_desk }}</div>{% endif %}
         {{- m.text -}}
       </div>
       {% endfor %}
@@ -35,7 +36,7 @@
 
 <div class="composer-fixed">
   <div class="composer-inner">
-    <div class="chip-row" role="group" aria-label="Quick replies">
+    <div class="chip-row" role="group" aria-label="{{ ui.label_quick_replies }}">
       {% for reply in ui.quick_replies.split(" | ") %}
       <button type="button" class="chip">{{ reply }}</button>
       {% endfor %}
@@ -43,7 +44,7 @@
     <form id="chat-form" class="composer-form">
       <input id="chat-input" type="text" name="text" maxlength="1000" required
              aria-label="{{ ui.reply_hint }}" placeholder="{{ ui.reply_hint }}" autocomplete="off">
-      <button id="send-btn" class="btn" type="submit">Send</button>
+      <button id="send-btn" class="btn" type="submit">{{ ui.send }}</button>
     </form>
   </div>
 </div>
@@ -83,7 +84,7 @@
     if (author === "desk") {
       const label = document.createElement("div");
       label.className = "bubble-author";
-      label.textContent = "Desk";
+      label.textContent = {{ ui.author_desk | tojson }};
       div.appendChild(label);
     }
     div.appendChild(document.createTextNode(text));

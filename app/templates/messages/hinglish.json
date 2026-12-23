@@ -48,5 +48,17 @@
   "ask_pincode_missing": "Kripya is address ka 6-digit pincode bhi bhejein.",
   "quick_replies": "kal subah | kal shaam | parso subah | haan",
   "reply_hint": "Apna reply likhein, ya STOP",
-  "send_failed": "Message nahi gaya. Dobara bhejne ke liye tap karein."
+  "send_failed": "Message nahi gaya. Dobara bhejne ke liye tap karein.",
+  "chat_title": "Order delivery update",
+  "back_home": "Home par wapas jayein",
+  "verify_title": "Apna order check karein",
+  "label_brand": "Brand",
+  "label_item": "Item",
+  "label_cod": "COD amount",
+  "label_awb": "AWB (last 4)",
+  "never_ask": "Hum kabhi OTP, card details ya fees nahi maangte.",
+  "label_chat": "Chat ke messages",
+  "label_quick_replies": "Quick replies",
+  "send": "Bhejein",
+  "author_desk": "Support desk"
 }
