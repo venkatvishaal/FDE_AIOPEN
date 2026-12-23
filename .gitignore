@@ -12,9 +12,10 @@ evals/reports/*.local.json
 .idea/
 .vscode/
 
-# Documentation: track only README.md and docs/ARCHITECTURE.md
+# Documentation: track only README.md, docs/ARCHITECTURE.md and docs/discovery.md
 docs/*
 !docs/ARCHITECTURE.md
+!docs/discovery.md
 
 # Local agent configs and internal workflow files
 .agents/

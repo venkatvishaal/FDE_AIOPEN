@@ -27,6 +27,8 @@ _ENGLISH_RE = re.compile(
     re.IGNORECASE,
 )
 
+_ENGLISH_DAY_RE = re.compile(r"\b(?:tomorrow|today|morning|afternoon|evening)\b", re.IGNORECASE)
+
 
 def customer_language(text: str, current: str) -> str:
     """Follow the language the customer writes in; short or unclear text keeps the current one."""
@@ -36,7 +38,9 @@ def customer_language(text: str, current: str) -> str:
         return "hi"
     if _HINGLISH_MARKERS_RE.search(text):
         return "hinglish"
-    return "en" if len(_ENGLISH_RE.findall(text)) >= 2 else current
+    if _ENGLISH_DAY_RE.search(text) or len(_ENGLISH_RE.findall(text)) >= 2:
+        return "en"
+    return current
 
 
 def city_language_prior(city: str | None) -> Language:

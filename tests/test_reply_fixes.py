@@ -11,6 +11,8 @@ from app.agent.language import customer_language
 from app.agent.replies import first_message
 from app.agent.state import AgentState, handle_timeout_tick, handle_turn
 from app.clock import IST
+from app.llm.cache import MemoryLLMCache
+from app.llm.client import LLMClient
 from app.policy import brands
 from app.policy.brands import BrandConfig
 
@@ -108,6 +110,7 @@ def test_yes_after_a_new_address_does_not_confirm_the_old_offer() -> None:
         ("कल सुबह", "en", "hi"),
         ("நாளை காலை", "en", "ta"),
         ("kal subah bhej do", "en", "hinglish"),
+        ("evening", "hi", "en"),
         ("yes", "ta", "ta"),
         ("400013", "hi", "hi"),
     ],
@@ -145,3 +148,15 @@ def test_brand_limits_actions_and_languages_but_never_stop(monkeypatch: pytest.M
     assert (conv.state, conv.outcome) == ("desk", "not_allowed_for_brand")
     assert _chat("कल सुबह", brand="Plum").language == "en"
     assert _chat("STOP", brand="Plum").actions_executed == [{"type": "opt_out"}]
+
+
+def test_model_fills_the_slot_but_does_not_replace_the_day_the_rules_read() -> None:
+    reply = (
+        '{"intent":"reattempt","day_offset":0,"slot":"morning","language":"en","confidence":0.9}'
+    )
+    llm = LLMClient(
+        provider="gemini", cache=MemoryLLMCache(), transport_fn=lambda _s, _p: (reply, 1, 1)
+    )
+    conv = _chat()
+    handle_turn(conv, "Wednesday, sometime before lunch", NOW, llm_client=llm)
+    assert conv.pending_action == {"type": "reattempt", "date": "2026-12-23", "slot": "morning"}

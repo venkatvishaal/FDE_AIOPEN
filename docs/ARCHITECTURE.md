@@ -69,6 +69,8 @@ sequenceDiagram
 | Agent (`app/agent/`) | Picks language, runs the fast parser, calls the model only for the long tail, drives the state machine | 130 distinct opening lines in the sample: rules catch most replies for free and fast |
 | Firewall (`app/llm/firewall.py`) | Replaces phone, pincode, address and name with tokens; blocks the call if any pattern survives; caches responses by masked-prompt hash | Legal rule plus free-tier data terms; cache protects the daily quota |
 | Policy gate (`app/policy/gate.py`) | Pure function: (conversation, proposed action, now) to allow, ask, refuse or hand off | All rules in one testable place: dates, slots, pincode, promises, STOP, hijack guard |
+| Brand settings (`app/policy/brands.py`) | Tone, allowed actions and languages per brand, read by the gate and the replies | One table to change when a brand sets a rule |
+| Evaluation hooks (`app/chat/eval_hooks.py`) | Run the same agent, gate, signer and writer for test customers, with the TMS key in the request; off unless `ENABLE_EVAL_HOOKS=1` | Kept in memory, because the main outbox sends with our own key |
 | Signer (`app/policy/signing.py`) | HMAC over intent id, ndr_id, awb, action, payload hash and expiry | Writer refuses unsigned work, including from the desk |
 | Outbox (`app/outbox/writer.py`) | Drains approved intents under a 28 per minute token bucket, retries 5xx and 429 with Retry-After and jitter, same key every time | Sandbox is slow, flaky and limited to 30 per minute; never double-book |
 | Audit (`app/security/audit.py`) | Appends STOP, opt-out calls, desk takeovers and every signed intent with prev-hash chaining | Proof for Legal; `/admin/audit/verify` recomputes the chain |

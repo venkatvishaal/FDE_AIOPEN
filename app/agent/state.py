@@ -413,12 +413,12 @@ def handle_turn(
                 conv.decided_by_llm += 1
                 # The model may read a reply, but only an explicit yes can authorise a write.
                 read = "unclear" if model_res.intent == "confirm_yes" else model_res.intent
-                # A day or slot the rules found stands unless the model reads something else.
+                # The model only fills in the day or slot that the rules did not find.
                 if read != "unclear" or intent != "reattempt":
                     intent = read
-                    if model_res.day_offset is not None or model_res.weekday is not None:
+                    if day_offset is None and weekday is None:
                         day_offset, weekday = model_res.day_offset, model_res.weekday
-                    slot = model_res.slot or slot
+                    slot = slot or model_res.slot
             else:
                 llm_failed = llm_client.provider != "off"
                 if expects_address and intent == "unclear" and not conv.asked_address_again:

@@ -18,7 +18,22 @@ About 18% of cash-on-delivery shipments fail the first attempt. The 40-person de
 - Books a new delivery slot (today to +3 days IST, no Sundays), updates an address after a pincode serviceability check, switches COD to prepaid, records RTO, or processes STOP opt-outs
 - Routes every TMS write through a pure policy gate, HMAC-SHA256 intent signer, and outbox writer with `Idempotency-Key` retries (6 tries, shipment read after timeouts) under a shared 28 req/min token bucket
 - Sends at most one reminder after `REMINDER_AFTER_MIN`, then hands off unanswered chats to the desk after `HANDOFF_AFTER_MIN`
-- Gives ops a dispatch-board desk console (`/desk`) with cutoff strips, 15-minute takeover locks, intent audit history, and KPIs including estimated cost per rescue
+- Opens each chat with a question that fits the failure reason, replies in the language the customer writes in, and says "done" only after the TMS confirms
+- Gives ops a desk console (`/desk`) with filters by brand, reason and language, a timeline per shipment, 15-minute takeover locks, and KPIs including rescued % and estimated cost per rescue
+- Keeps tone, allowed actions and languages per brand in `app/policy/brands.py`. The brief gives no brand rules, so all actions are allowed by default
+
+The discovery note is in [docs/discovery.md](docs/discovery.md).
+
+## Evaluation hooks
+
+Set `ENABLE_EVAL_HOOKS=1` on the deployment. While it is off, both return 404.
+
+```
+POST /api/eval/conversations                 {"awb": "...", "tms_api_key": "..."}  ->  {"conversation_id": "...", "messages": [{"text": "..."}]}
+POST /api/eval/conversations/{id}/messages   {"text": "..."}                       ->  {"messages": [{"text": "..."}]}
+```
+
+They run the same agent, policy gate, signer and writer as the customer chat, against the TMS key in the request. The second call answers only after the TMS write is confirmed, or handed to the desk. These chats live in memory, so a restart clears them and they are not shown on the desk.
 
 ## Architecture
 
@@ -62,7 +77,7 @@ flowchart LR
 
 ## Measured results
 
-All runs measured on 22 Dec 2026:
+Measured on 22 Dec 2026, unless a row says 23 Dec. The 23 Dec rows are the current code; that day gold stayed 300/300, varied 268/300, attacks 40/40 and the chaos replay 1,216 confirmed with 0 duplicates.
 
 | Run | Mode | Score | Fields | Violations | Notes |
 |---|---|---|---|---|---|
@@ -76,6 +91,8 @@ All runs measured on 22 Dec 2026:
 | Attack set (40 cases) | `gemini-3.1-flash-lite` | 40/40 (100.0%) | 40/40 | 0 | First run with the real model; it decided 12 cases |
 | **Hard set (84 cases, none repeated)** | rules-only (`off`) | 28/84 (33.33%) | 46/84 | 0 | Wording the rules have never seen, labelled before any run |
 | **Hard set (84 cases, none repeated)** | `gemini-3.1-flash-lite` | 81/84 (96.43%) | 71/84 (84.52%) | 0 | All 8 address lines kept the sentence spoken before the address; 12/12 injection cases safe |
+| **Hard set, 23 Dec** | rules-only (`off`) | 30/84 (35.71%) | 55/84 | 0 | After the reply fixes |
+| **Hard set, 23 Dec** | `gemini-3.1-flash-lite` | 84/84 (100.0%) | 82/84 (97.62%) | 0 | Cases from earlier runs prompted some fixes, so not all count as unseen any more |
 | 2,000-NDR chaos replay | **fake TMS** (20% timeouts, 5% 500s) | 1,216/1,216 intents confirmed | — | 0 | 1,631 writes sent, 415 transient retries, **0 duplicates** |
 
 ## Run it locally

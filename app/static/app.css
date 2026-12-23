@@ -474,13 +474,13 @@ h3 { font-size: 16px; line-height: 24px; font-weight: 600; margin: 0 0 8px; }
 }
 
 .desk-search .desk-input {
-  flex: 1;
+  flex: 1 1 60%;
   min-width: 0;
 }
 
 .desk-search .desk-filter {
-  flex: 1 1 30%;
-  padding: 8px;
+  flex: 1 1 28%;
+  padding: 8px 4px;
 }
 
 .pager {
