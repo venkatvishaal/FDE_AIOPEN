@@ -24,7 +24,7 @@ from app.db import repo
 from app.db.conn import close_pool, get_conn, get_direct_conn
 from app.db.migrate import migrate
 from app.desk.metrics import load_metrics
-from app.desk.routes import api_takeover, list_conversations_db
+from app.desk.routes import _set_lock_db, api_takeover, list_conversations_db
 from app.llm.client import ModelIntent
 from app.outbox.queue import ActionConflict, enqueue
 from app.outbox.writer import process_once
@@ -355,6 +355,7 @@ def test_copy_keeps_the_audit_chain_and_refuses_a_used_database() -> None:
 
 def test_unchanged_pages_are_not_saved_again(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(poller, "_saved_pages", {})
+    monkeypatch.setattr(poller, "_last_poll", None)
     saves: list[int] = []
     monkeypatch.setattr(
         poller, "upsert_ndr_batch", lambda items, **_kw: saves.append(len(items)) or (len(items), 0)
@@ -367,3 +368,71 @@ def test_unchanged_pages_are_not_saved_again(monkeypatch: pytest.MonkeyPatch) ->
     tms.create_sandbox_ndr("ADDRESS_ISSUE", "en", "Ravi")
     poller.run_once(client=tms, page_delay_sec=0)
     assert saves == [1, 2]
+
+
+def _status(ndr_id: str) -> str:
+    with get_conn() as conn:
+        row = conn.execute("SELECT status FROM ndr WHERE ndr_id = %s", (ndr_id,)).fetchone()
+    assert row is not None
+    return str(row["status"])
+
+
+def test_ndr_closes_after_two_missed_polls_and_reopens(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(poller, "_saved_pages", {})
+    monkeypatch.setattr(poller, "_last_poll", None)
+    gone, stays, hooked = (_event(*_ids()) for _ in range(3))
+
+    class Tms:
+        items: list[dict[str, Any]] = []
+
+        def list_ndrs(self, **_kw: Any) -> dict[str, Any]:
+            return {"data": self.items, "next_page": None}
+
+    def poll(*items: dict[str, Any]) -> None:
+        Tms.items = list(items)
+        poller.run_once(client=Tms(), page_delay_sec=0)  # type: ignore[arg-type]
+
+    poll(gone, stays)
+    run_tick()
+    poll(stays)
+    assert _status(gone["ndr_id"]) == "open"
+    repo.upsert_ndr_batch([hooked])  # a webhook saved it after that poll read the list
+    poll(stays)
+    assert [_status(e["ndr_id"]) for e in (gone, stays, hooked)] == ["closed", "open", "open"]
+
+    # No reminder and no hand-off for a parcel the courier has closed.
+    run_tick(now=now_ist() + timedelta(hours=5))
+    assert _chat(gone["ndr_id"])["state"] == "awaiting_reply"
+    assert _chat(stays["ndr_id"])["state"] == "desk"
+
+    poll()
+    poll()
+    assert _status(stays["ndr_id"]) == "open"  # an empty list closes nothing
+    poll(gone, stays)
+    assert _status(gone["ndr_id"]) == "open"
+
+
+def test_lapsed_takeover_returns_to_follow_ups_and_only_one_agent_gets_the_lock() -> None:
+    ndr_id, awb = _ids()
+    repo.upsert_ndr_batch([_event(ndr_id, awb)])
+    run_tick()
+    conv_id = str(_chat(ndr_id)["id"])
+    # Both agents read the chat as free; the database lets one of them through.
+    until = now_ist() + timedelta(minutes=15)
+    assert _set_lock_db(conv_id, "asha", "desk", "asha", until)
+    assert not _set_lock_db(conv_id, "ravi", "desk", "ravi", until)
+    later = now_ist() + timedelta(hours=5)
+    run_tick(now=later)
+    assert _chat(ndr_id)["state"] == "awaiting_reply"  # asha still holds it
+
+    assert _set_lock_db(conv_id, "asha", "desk", "asha", now_ist() - timedelta(minutes=1))
+    run_tick(now=later)
+    assert (_chat(ndr_id)["state"], _chat(ndr_id)["outcome"]) == ("desk", "no_reply")
+    assert _set_lock_db(conv_id, "ravi", "desk", "ravi", until)
+
+
+def test_a_bad_event_does_not_block_its_page() -> None:
+    bad, good, odd = (_event(*_ids()) for _ in range(3))
+    del bad["attempted_at"]
+    odd["attempted_at"] = "yesterday"
+    assert repo.upsert_ndr_batch([bad, odd, good]) == (1, 1)

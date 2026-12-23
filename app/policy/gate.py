@@ -6,7 +6,8 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any, Literal
 
-from app.agent.dates import SundayConflict, resolve
+from app.agent.dates import SundayConflict, day_instead_of_sunday, resolve
+from app.policy.brands import brand_allows
 from app.policy.hijack import check_address_change
 from app.policy.promises import find_promise
 
@@ -96,6 +97,9 @@ def decide(
     if action_type == "opt_out":
         return Allow({"type": "opt_out"})
 
+    if not brand_allows(conversation.get("brand"), action_type):
+        return Handoff("not_allowed_for_brand")
+
     if action_type in {"close_politely", "redirect", "no_promise"}:
         return Allow({"type": action_type})
 
@@ -130,10 +134,8 @@ def decide(
             if delta < 0 or delta > 3:
                 return Ask("ask_day_window")
             if target.weekday() == 6:
-                from datetime import timedelta
-
-                monday = target + timedelta(days=1)
-                return Ask("sunday_offer", {"next_date": monday.isoformat(), "slot": slot})
+                offer = day_instead_of_sunday(target, today)
+                return Ask("sunday_offer", {"next_date": offer.isoformat(), "slot": slot})
             return _book(target, slot, now)
 
         if day_offset is None and weekday is None:

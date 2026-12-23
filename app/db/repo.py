@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import secrets
 import uuid
 from datetime import datetime
@@ -10,6 +11,8 @@ from typing import Any
 from app.agent.parser import pick_language
 from app.clock import now_ist
 from app.db.conn import get_conn
+
+logger = logging.getLogger(__name__)
 
 
 def hash_phone(phone: str, salt: str) -> str:
@@ -47,30 +50,43 @@ def upsert_ndr_batch(
     for event in events:
         if not isinstance(event, dict) or "ndr_id" not in event or "awb" not in event:
             continue
-        ndr_id = str(event["ndr_id"])
-        awb = str(event["awb"])
-        brand = str(event.get("brand") or "")
-        reason_code = str(event.get("reason_code") or "")
-        attempt_no = int(event.get("attempt_no") or 1)
-        attempted_at = event["attempted_at"]
-        payment_mode = str(event.get("payment_mode") or "COD")
-        cod_amount = int(event.get("cod_amount") or 0)
+        try:
+            ndr_id = str(event["ndr_id"])
+            awb = str(event["awb"])
+            brand = str(event.get("brand") or "")
+            reason_code = str(event.get("reason_code") or "")
+            attempt_no = int(event.get("attempt_no") or 1)
+            attempted_at = datetime.fromisoformat(str(event["attempted_at"]))
+            payment_mode = str(event.get("payment_mode") or "COD")
+            cod_amount = int(event.get("cod_amount") or 0)
 
-        address = event.get("address") or {}
-        city = str(address.get("city") or "")
-        pincode = str(address.get("pincode") or "")
-        line1 = str(address.get("line1") or "")
+            address = event.get("address") or {}
+            city = str(address.get("city") or "")
+            pincode = str(address.get("pincode") or "")
+            line1 = str(address.get("line1") or "")
 
-        customer = event.get("customer") or {}
-        name = str(customer.get("name") or "")
-        phone = str(customer.get("phone") or "")
-        preferred_language = customer.get("preferred_language")
-        phone_h = hash_phone(phone, phone_salt)
+            customer = event.get("customer") or {}
+            name = str(customer.get("name") or "")
+            phone = str(customer.get("phone") or "")
+            preferred_language = customer.get("preferred_language")
+            phone_h = hash_phone(phone, phone_salt)
 
-        items = event.get("items") or []
-        item_name = str(items[0].get("name") or "") if items else ""
-        status = str(event.get("status") or "open")
-        language = pick_language(preferred_language, city)
+            items = event.get("items") or []
+            item_name = str(items[0].get("name") or "") if items else ""
+            status = str(event.get("status") or "open")
+            language = pick_language(preferred_language, city)
+        except (AttributeError, IndexError, KeyError, TypeError, ValueError) as exc:
+            # One bad event must not block the rest of the page, or the pages after it.
+            logger.warning(
+                json.dumps(
+                    {
+                        "event": "ndr_skipped",
+                        "ndr_id": str(event["ndr_id"]),
+                        "error": type(exc).__name__,
+                    }
+                )
+            )
+            continue
 
         ndr_rows.append(
             (
@@ -186,10 +202,17 @@ def upsert_ndr_batch(
     return len(ndr_rows), created
 
 
-def count_ndrs() -> int:
+def close_missing_ndrs(tenant: str, open_ids: list[str], before: datetime) -> int:
+    """Close stored NDRs the TMS no longer lists as open. One saved since `before` is left alone."""
     with get_conn() as conn:
-        row = conn.execute("SELECT count(*) AS cnt FROM ndr").fetchone()
-        return int(row["cnt"]) if row else 0
+        updated = conn.execute(
+            """
+            UPDATE ndr SET status = 'closed', updated_at = now()
+            WHERE tenant = %s AND status = 'open' AND updated_at < %s AND ndr_id <> ALL(%s)
+            """,
+            (tenant, before, open_ids),
+        )
+    return updated.rowcount
 
 
 # A chat nobody has written in yet and the bot can still answer.
@@ -416,35 +439,6 @@ def start_conversation(conversation_id: str, first_text: str) -> bool:
     return True
 
 
-def update_conversation_state(
-    conversation_id: str,
-    state: str,
-    *,
-    outcome: str | None = None,
-    resolved: bool = False,
-) -> None:
-    with get_conn() as conn:
-        with conn.transaction():
-            if resolved:
-                conn.execute(
-                    """
-                    UPDATE conversation
-                    SET state = %s, outcome = %s, resolved_at = %s
-                    WHERE id = %s
-                    """,
-                    (state, outcome, now_ist(), conversation_id),
-                )
-            else:
-                conn.execute(
-                    """
-                    UPDATE conversation
-                    SET state = %s, outcome = COALESCE(%s, outcome)
-                    WHERE id = %s
-                    """,
-                    (state, outcome, conversation_id),
-                )
-
-
 def get_pii(ndr_id: str) -> dict[str, Any]:
     """Return raw PII, used only to mask it out of model payloads."""
     with get_conn() as conn:
@@ -498,18 +492,3 @@ def save_agent_turn(
                 ),
             )
     return updated.rowcount == 1
-
-
-def mark_intent_confirmed(intent_id: str, http_status: int) -> None:
-    ts = now_ist()
-    with get_conn() as conn:
-        with conn.transaction():
-            conn.execute(
-                """
-                UPDATE action_intent
-                SET status = 'confirmed', attempts = attempts + 1,
-                    last_status = %s, sent_at = %s, confirmed_at = %s
-                WHERE intent_id = %s
-                """,
-                (http_status, ts, ts, intent_id),
-            )

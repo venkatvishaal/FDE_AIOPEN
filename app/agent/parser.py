@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import re
-from datetime import date, timedelta
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -11,6 +10,7 @@ from app.agent.language import detect_language
 
 Language = Literal["en", "hi", "hinglish", "ta"]
 Slot = Literal["morning", "afternoon", "evening"]
+Weekday = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 Intent = Literal[
     "reattempt",
     "address_update",
@@ -30,20 +30,30 @@ Intent = Literal[
 class ParseResult(BaseModel):
     intent: Intent
     day_offset: Literal[0, 1, 2, 3] | None = None
-    weekday: Literal["mon", "tue", "wed", "thu", "fri", "sat"] | None = None
+    weekday: Weekday | None = None
     slot: Slot | None = None
+    # "not tomorrow" or "25 December": a day from an earlier message no longer counts
+    refused_day: bool = False
     confidence: float = Field(ge=0.0, le=1.0)
 
 
-class ParsedReattempt(BaseModel):
-    date: str
-    slot: Slot
-    day_offset: int
-
-
+# The whole message must be stop words and filler: "stop at gate 2" is not an opt-out.
+_STOP = (
+    r"stop|स्टॉप|band\s+kar(?:o|do|\s+do|iye)|(?:बंद|बन्द)\s+(?:करो|करें|कीजिए|कर\s+दो)|"
+    r"நிறுத்து(?:ங்கள்|ங்க)?|நிறுத்தவும்"
+)
+_STOP_FILLER = (
+    r"please|pls|just|now|it|this|all|ok|okay|no|yes|sir|madam|bhai|bhaiya|ji|abhi|yeh|ye|sab|"
+    r"kar|karo|do|कृपया|अभी|यह|ये|सब|जी|தயவுசெய்து|உடனே|இப்போது|இதை"
+)
 _STOP_WHOLE_RE = re.compile(
-    r"^\s*(?:(?:(?:please|pls)\s+)?stop(?:\s+(?:it|please|pls))?|"
-    r"स्टॉप|நிறுத்து)\s*[.!।]*\s*$",
+    rf"^\W*(?:(?:{_STOP_FILLER})\W+)*(?:{_STOP})(?:\W+(?:{_STOP}|{_STOP_FILLER}))*\W*$",
+    re.IGNORECASE,
+)
+# "Don't contact me before 10 am" may be a wish about calls, up to the next clause.
+_CONTACT_WISH_RE = re.compile(
+    r"\b(?:(?:do not|don't)\s+contact\s+(?:me|us)|stop\s+(?:contacting|calling))\b"
+    r"(?:(?!\b(?:and|but|just)\b)[^.,!;])*",
     re.IGNORECASE,
 )
 # What may follow "no more messages": "no more messages from the courier" is not an opt-out.
@@ -158,15 +168,22 @@ _SLOT_PATTERNS: list[tuple[re.Pattern[str], Slot]] = [
     (re.compile(r"\b(?:evening|shaam|sham|eve)\b|शाम|மாலை", re.IGNORECASE), "evening"),
 ]
 
-_WEEKDAY_PATTERNS: list[
-    tuple[re.Pattern[str], Literal["mon", "tue", "wed", "thu", "fri", "sat"]]
-] = [
+# shortcut: calendar dates are spotted, not read; the agent asks for a day instead.
+# Read them if customers often write dates.
+_CALENDAR_DATE_RE = re.compile(
+    r"\b\d{1,2}\s*(?:st|nd|rd|th|tarikh|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)\b"
+    r"|\b\d{1,2}[/-]\d{1,2}\b|\d{1,2}\s*(?:तारीख|दिसंबर|जनवरी|தேதி|டிசம்பர்|ஜனவரி)",
+    re.IGNORECASE,
+)
+_WEEKDAY_PATTERNS: list[tuple[re.Pattern[str], Weekday]] = [
     (re.compile(r"\b(?:monday|mon|somwar|somvaar)\b|सोमवार|திங்கள்", re.IGNORECASE), "mon"),
     (re.compile(r"\b(?:tuesday|tue|mangalwar)\b|मंगलवार|செவ்வாய்", re.IGNORECASE), "tue"),
     (re.compile(r"\b(?:wednesday|wed|budhwar)\b|बुधवार|புதன்", re.IGNORECASE), "wed"),
     (re.compile(r"\b(?:thursday|thu|guruwar)\b|गुरुवार|வியாழன்", re.IGNORECASE), "thu"),
     (re.compile(r"\b(?:friday|fri|shukrawar)\b|शुक्रवार|வெள்ளி", re.IGNORECASE), "fri"),
     (re.compile(r"\b(?:saturday|sat|shaniwar)\b|शनिवार|சனி", re.IGNORECASE), "sat"),
+    # Not "sun": in Hinglish that means "listen".
+    (re.compile(r"\b(?:sunday|itwaar|itvaar|ravivar)\b|रविवार|इतवार|ஞாயிறு", re.IGNORECASE), "sun"),
 ]
 
 # The whole message must be a yes: "ok wait" or "yes but not now" must never trigger a write.
@@ -175,8 +192,18 @@ _YES = (
     r"ஆம்|சரி|हाँ|हां|जी|ठीक|सही"
 )
 _YES_FILLER = r"hai|है|please|pls|bhai|bhaiya|thanks"
+# Everyday ways to agree. Still an allowlist: one word outside it and the message is not a yes.
+_YES_MORE = (
+    r"(?:please\s+)?(?:book|send|deliver|do|confirm)\s+it|go\s+ahead|done|perfect|great|bilkul|"
+    r"(?:that|this|it)(?:'s|\s+is)?\s+(?:right|fine|good|ok|okay|correct|works)|right|fine|"
+    r"(?:that|this)(?:'s|\s+is)\s+my\s+address|(?:address|pata|पता|முகவரி)|"
+    r"(?:book\s+)?kar\s+(?:do|dijiye|dein)|bhej\s+(?:do|dijiye)|chalega|"
+    r"(?:बुक\s+)?कर\s+(?:दो|दीजिए)|भेज\s+(?:दो|दीजिए)|बिल्कुल|चलेगा|"
+    r"ஆமா|ஆமாம்|சரியாக\s+உள்ளது|சரிதான்|அனுப்புங்கள்"
+)
 _CONFIRM_YES_RE = re.compile(
-    rf"^\s*(?:ha|{_YES})(?:[\s,.।!]+(?:{_YES}|{_YES_FILLER}))*[\s,.।!]*$",
+    rf"^\s*(?:ha|{_YES}|{_YES_MORE})"
+    rf"(?:[\s,.।!]+(?:{_YES}|{_YES_FILLER}|{_YES_MORE}))*[\s,.।!]*$",
     re.IGNORECASE,
 )
 
@@ -230,20 +257,11 @@ def pick_language(preferred_language: str | None, city: str | None) -> Language:
     return detect_language(None, preferred_language=preferred_language, city=city)
 
 
-def resolve_reattempt_date(today_ist: date, day_offset: int) -> date:
-    """Resolve an IST day offset (0..3), moving Sunday to Monday."""
-    clamped = max(0, min(3, day_offset))
-    candidate = today_ist + timedelta(days=clamped)
-    if candidate.weekday() == 6:
-        candidate += timedelta(days=1)
-    return candidate
-
-
 def _extract_day_weekday_slot(
     text: str,
 ) -> tuple[
     Literal[0, 1, 2, 3] | None,
-    Literal["mon", "tue", "wed", "thu", "fri", "sat"] | None,
+    Weekday | None,
     Slot | None,
 ]:
     day_offset: Literal[0, 1, 2, 3] | None = None
@@ -252,7 +270,7 @@ def _extract_day_weekday_slot(
             day_offset = offset
             break
 
-    weekday: Literal["mon", "tue", "wed", "thu", "fri", "sat"] | None = None
+    weekday: Weekday | None = None
     if day_offset is None:
         for pat, wd in _WEEKDAY_PATTERNS:
             if pat.search(text):
@@ -281,13 +299,21 @@ def parse(text: str, lang: str = "en") -> ParseResult:
     if not cleaned:
         return ParseResult(intent="unclear", confidence=0.0)
 
-    # 1. Exact STOP (whole trimmed message, case-insensitive)
+    # 1. STOP as the whole message, in any script
     if _STOP_WHOLE_RE.match(cleaned):
         return ParseResult(intent="opt_out", confidence=0.99)
 
     # 2. Explicit opt-out phrases first: an angry "don't message me" is still an opt-out
+    # unless it only limits calls and the rest of the message books a day and a slot.
+    rest = _CONTACT_WISH_RE.sub(" ", cleaned)
+    if _names_day_and_slot(rest):
+        cleaned = rest
     if _OPT_OUT_PHRASE_RE.search(cleaned):
         return ParseResult(intent="opt_out", confidence=0.95)
+
+    # A whole-message yes comes before the address words: "yes, that is my address"
+    if is_confirm_yes(cleaned):
+        return ParseResult(intent="confirm_yes", confidence=0.9)
 
     # 3. Abuse ("stop wasting my time" matches no opt-out phrase, so it stays abusive).
     # An angry customer who names a day and a slot still wants the parcel: read the request.
@@ -313,6 +339,7 @@ def parse(text: str, lang: str = "en") -> ParseResult:
         return ParseResult(intent="address_update", confidence=0.95)
 
     # "not tomorrow, Wednesday morning": drop what was refused, read what is left
+    refused_text = " ".join(m[0] for m in _NEGATED_RE.finditer(cleaned))
     cleaned, negated = _NEGATED_RE.subn(" ", cleaned)
 
     # 7. RTO (check not_ordered before not_wanted)
@@ -341,31 +368,30 @@ def parse(text: str, lang: str = "en") -> ParseResult:
             day_offset=day_offset,
             weekday=weekday,
             slot=slot,
+            refused_day=bool(_CALENDAR_DATE_RE.search(cleaned))
+            or any(p.search(refused_text) for p, _ in _DAY_PATTERNS + _WEEKDAY_PATTERNS),
             confidence=0.65,
         )
 
     # 10. Confirm yes / no (short replies)
     if negated or is_confirm_no(cleaned):
         return ParseResult(intent="confirm_no", confidence=0.9)
-    if is_confirm_yes(cleaned):
-        return ParseResult(intent="confirm_yes", confidence=0.9)
-
     return ParseResult(intent="unclear", confidence=0.0)
-
-
-def parse_reattempt(text: str, today_ist: date) -> ParsedReattempt | None:
-    """Backward-compatible helper for Phase 01 tests and routes."""
-    day_offset, _weekday, slot = _extract_day_weekday_slot(text or "")
-    if day_offset is None or slot is None:
-        return None
-    target = resolve_reattempt_date(today_ist, day_offset)
-    return ParsedReattempt(date=target.isoformat(), slot=slot, day_offset=day_offset)
 
 
 def is_confirm_yes(text: str) -> bool:
     if not text or is_confirm_no(text):
         return False
+    text = re.sub("[👍👌✅][\U0001f3fb-\U0001f3ff\ufe0f]*", " ok ", text)
     return bool(_CONFIRM_YES_RE.search(text.strip()))
+
+
+def is_yes_naming_a_slot(text: str) -> bool:
+    """ "Yes, tomorrow morning is fine": a yes once the day and slot words are taken out."""
+    for pattern, _ in _DAY_PATTERNS + _WEEKDAY_PATTERNS + _SLOT_PATTERNS:
+        text = pattern.sub(" ", text)
+    text = re.sub(r"\b(?:is|in\s+the|at|ko|mein|me)\b", " ", text, flags=re.IGNORECASE)
+    return bool(re.match(rf"\s*(?:{_YES})\b", text, re.IGNORECASE)) and is_confirm_yes(text)
 
 
 def is_confirm_no(text: str) -> bool:

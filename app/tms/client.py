@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import random
 import time
+from functools import lru_cache
 from typing import Any
 
 import httpx
@@ -241,8 +242,14 @@ class TMSClient:
         return dict(resp.json())
 
 
+@lru_cache(maxsize=1)
+def _shared_fake() -> FakeTMS:
+    """One fake for the whole process, so it remembers bookings and used keys."""
+    return FakeTMS()
+
+
 def get_tms_client() -> TMSClient | FakeTMS:
     """Return FakeTMS when TMS_MODE=fake, otherwise the live TMSClient."""
     if get_settings().TMS_MODE == "fake":
-        return FakeTMS()
+        return _shared_fake()
     return TMSClient()

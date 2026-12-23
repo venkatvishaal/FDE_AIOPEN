@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import logging
 
-from app.logging import JsonIdFormatter
+from app.logging import JsonIdFormatter, configure_logging
 
 
 def test_json_formatter_drops_pii_and_redacts_phones() -> None:
@@ -35,3 +35,8 @@ def test_json_formatter_drops_pii_and_redacts_phones() -> None:
     assert "Kavya" not in out
     assert "secret-chat-token" not in out
     assert "text" not in parsed
+
+
+def test_access_log_with_secret_paths_is_off() -> None:
+    configure_logging()
+    assert logging.getLogger("uvicorn.access").disabled

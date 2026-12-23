@@ -15,6 +15,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 
 from app.agent.parser import parse
+from app.agent.replies import first_message
 from app.agent.state import AgentState, handle_turn
 from app.chat.channel import (
     record_customer_message,
@@ -45,6 +46,8 @@ router = APIRouter()
 
 CHAT_RATE_LIMIT = 20
 CHAT_RATE_WINDOW_SEC = 60.0
+# One chat may not use up the daily model quota that every chat shares.
+MODEL_TURNS_PER_CHAT = 5
 
 
 class TokenRateLimiter:
@@ -114,9 +117,9 @@ def _serialize_message(msg: dict[str, Any]) -> MessageOut:
 def _ensure_first_message(conv: dict[str, Any]) -> list[dict[str, Any]]:
     messages = list_messages(conv["id"])
     if conv["state"] == "new" and not conv.get("is_opted_out"):
-        first_text = render_message(
+        first_text = first_message(
             conv["language"],
-            "first_message",
+            conv["reason_code"],
             brand=conv["brand"],
             item=conv["item_name"] or "package",
             cod_amount=conv["cod_amount"],
@@ -176,10 +179,12 @@ def _load_agent(conv: dict[str, Any], history: list[dict[str, Any]]) -> AgentSta
         address_changes=conv.get("address_changes") or 0,
         pending_action=saved.get("pending_action"),
         partial_address=saved.get("partial_address"),
+        partial_slot=dict(saved.get("partial_slot") or {}),
         awaiting_step_up=bool(saved.get("awaiting_step_up")),
         step_up_passed=bool(saved.get("step_up_passed")),
         in_flight=bool(saved.get("in_flight")) and conv["state"] == "awaiting_confirm",
         asked_address_again=bool(saved.get("asked_address_again")),
+        decided_by_llm=int(saved.get("model_turns") or 0),
         customer_turns=[m["text"] for m in history if m["author"] == "customer"],
     )
 
@@ -272,12 +277,15 @@ def post_customer_message(token: str, body: MessageIn) -> MessagesResponse:
     pii = get_pii(conv["ndr_id"])
     agent = _load_agent(conv, history)
     agent.phone_last4 = re.sub(r"\D", "", str(pii.get("phone") or ""))[-4:]
+    llm = _llm_client()
+    if agent.decided_by_llm >= MODEL_TURNS_PER_CHAT:
+        llm.daily_cap = 0  # cached answers still work; anything new goes to the desk
     try:
         replies = handle_turn(
             agent,
             text,
             now,
-            llm_client=_llm_client(),
+            llm_client=llm,
             pincode_checker=lambda pincode: get_tms_client().check_pincode(pincode),
             enqueue_fn=_enqueue,
             pii=pii,
@@ -310,10 +318,12 @@ def post_customer_message(token: str, body: MessageIn) -> MessagesResponse:
             agent_state={
                 "pending_action": agent.pending_action,
                 "partial_address": agent.partial_address,
+                "partial_slot": agent.partial_slot,
                 "awaiting_step_up": agent.awaiting_step_up,
                 "step_up_passed": agent.step_up_passed,
                 "asked_address_again": agent.asked_address_again,
                 "in_flight": in_flight,
+                "model_turns": agent.decided_by_llm,
             },
             loaded_lock_until=conv.get("lock_until"),
             only_if_state=conv["state"] if in_flight else None,

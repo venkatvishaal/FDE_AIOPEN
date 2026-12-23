@@ -28,7 +28,9 @@ def test_all_templates_scam_safe_and_promise_free() -> None:
             assert find_promise(text) is None, f"Promise phrase in {lang}.{key}: {text}"
 
         # Outreach & reminder carry verification fields and never-ask line
-        for key in ("first_message", "reminder"):
+        openers = [k for k in data if k.startswith("first_")]
+        assert len(openers) == 5
+        for key in [*openers, "reminder"]:
             msg = data[key]
             for placeholder in ("{brand}", "{item}", "{cod_amount}", "{awb_last4}"):
                 assert placeholder in msg, f"Missing {placeholder} in {lang}.{key}"

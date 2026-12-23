@@ -21,6 +21,24 @@ _HINGLISH_MARKERS_RE = re.compile(
 )
 
 
+_ENGLISH_RE = re.compile(
+    r"\b(?:the|is|are|my|i|you|please|tomorrow|today|day|after|morning|afternoon|evening|"
+    r"want|need|deliver|delivery|come|order|ordered|address|not|don't|can|will|this|it|yes)\b",
+    re.IGNORECASE,
+)
+
+
+def customer_language(text: str, current: str) -> str:
+    """Follow the language the customer writes in; short or unclear text keeps the current one."""
+    if _TAMIL_RE.search(text):
+        return "ta"
+    if _DEVANAGARI_RE.search(text):
+        return "hi"
+    if _HINGLISH_MARKERS_RE.search(text):
+        return "hinglish"
+    return "en" if len(_ENGLISH_RE.findall(text)) >= 2 else current
+
+
 def city_language_prior(city: str | None) -> Language:
     """Default language prior from customer city."""
     city_norm = (city or "").strip().lower()

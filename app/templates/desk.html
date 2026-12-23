@@ -9,6 +9,9 @@
     </div>
     <div class="kpi-bar" id="kpi-bar" aria-label="Desk metrics">
       {% if metrics %}
+      <div class="kpi-tile"><span class="kpi-val">{{ metrics.contacted }}</span><span class="kpi-label">Contacted</span></div>
+      <div class="kpi-tile"><span class="kpi-val">{{ metrics.resolved }}</span><span class="kpi-label" title="Rescued plus returned">Resolved</span></div>
+      <div class="kpi-tile"><span class="kpi-val">{% if metrics.rescued_pct is none %}&ndash;{% else %}{{ metrics.rescued_pct }}%{% endif %}</span><span class="kpi-label" title="Rescued out of customers contacted">Rescued %</span></div>
       <div class="kpi-tile"><span class="kpi-val">{{ metrics.open }}</span><span class="kpi-label">Open</span></div>
       <div class="kpi-tile"><span class="kpi-val" style="color:var(--rescued);">{{ metrics.rescued }}</span><span class="kpi-label">Rescued</span></div>
       <div class="kpi-tile"><span class="kpi-val">{{ metrics.reattempt_booked }}</span><span class="kpi-label">Re-attempts</span></div>
@@ -28,17 +31,24 @@
   <div class="desk-grid">
     <aside class="desk-list-pane" aria-label="Conversations">
       <nav class="filter-tabs" aria-label="Conversation status filters">
-        <a class="filter-tab {% if status == 'open' %}active{% endif %}" href="/desk?status=open">Open</a>
-        <a class="filter-tab {% if status == 'desk' %}active{% endif %}" href="/desk?status=desk">Desk</a>
-        <a class="filter-tab {% if status == 'resolved' %}active{% endif %}" href="/desk?status=resolved">Done</a>
+        <a class="filter-tab {% if status == 'open' %}active{% endif %}" href="/desk?{{ dict(filters, status='open') | urlencode }}">Open</a>
+        <a class="filter-tab {% if status == 'desk' %}active{% endif %}" href="/desk?{{ dict(filters, status='desk') | urlencode }}">Desk</a>
+        <a class="filter-tab {% if status == 'resolved' %}active{% endif %}" href="/desk?{{ dict(filters, status='resolved') | urlencode }}">Done</a>
       </nav>
       <form class="desk-search" action="/desk" method="get" role="search">
         <input type="hidden" name="status" value="{{ status }}">
         <input class="desk-input" type="search" name="q" value="{{ q }}" maxlength="40" aria-label="Search by AWB, or a whole NDR number" placeholder="AWB, or its last 4">
         <button class="btn btn-outline" type="submit">Search</button>
+        {% for name, options in filter_options.items() %}
+        <select class="desk-input desk-filter" name="{{ name }}" aria-label="Filter by {{ name }}" onchange="this.form.submit()">
+          <option value="">Any {{ name }}</option>
+          {% for value, label in options.items() %}
+          <option value="{{ value }}"{% if filters.get(name) == value %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        {% endfor %}
       </form>
 
-      {% set here = {"status": status, "q": q} %}
       <div id="conv-list"
         hx-get="/desk?{{ dict(here, page=page) | urlencode }}"
         hx-trigger="every 30s"
@@ -52,6 +62,8 @@
       <p class="muted" style="padding:16px;">No shipment matches "{{ q }}". <a href="/desk?status={{ status }}">Clear search</a></p>
       {% elif not conversations and page > 1 %}
       <p class="muted" style="padding:16px;">Nothing on this page. <a href="/desk?status={{ status }}">Back to page 1</a></p>
+      {% elif not conversations and filters %}
+      <p class="muted" style="padding:16px;">No shipment matches these filters. <a href="/desk?status={{ status }}">Clear filters</a></p>
       {% elif not conversations and status != "open" %}
       <p class="muted" style="padding:16px;">Nothing here yet.</p>
       {% elif not conversations %}

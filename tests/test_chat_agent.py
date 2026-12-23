@@ -350,3 +350,14 @@ def test_polling_does_not_use_up_the_message_limit(chat: Chat) -> None:
     assert codes == [200] * 60 + [429]
     assert len(chat.say("tomorrow evening")) == 1
     routes.chat_poll_limiter.reset()
+
+
+def test_one_chat_cannot_use_up_the_model_quota(chat: Chat) -> None:
+    chat.model_reply = '{"intent":"off_topic","language":"en","confidence":0.9}'
+    for i in range(routes.MODEL_TURNS_PER_CHAT):
+        chat.say(f"hmm {i}")
+    assert len(chat.prompts) == routes.MODEL_TURNS_PER_CHAT
+    assert chat.conv["state"] == "awaiting_reply"
+    chat.say("hmm again")
+    assert len(chat.prompts) == routes.MODEL_TURNS_PER_CHAT
+    assert chat.conv["state"] == "desk"

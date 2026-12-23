@@ -469,9 +469,18 @@ h3 { font-size: 16px; line-height: 24px; font-weight: 600; margin: 0 0 8px; }
   padding: 12px;
 }
 
+.desk-search {
+  flex-wrap: wrap;
+}
+
 .desk-search .desk-input {
   flex: 1;
   min-width: 0;
+}
+
+.desk-search .desk-filter {
+  flex: 1 1 30%;
+  padding: 8px;
 }
 
 .pager {

@@ -25,6 +25,12 @@ _PINCODE_TAIL_RE = re.compile(
     r",?\s*(?:pincode|pin\s*code|pin|पिनकोड|पिन\s*कोड|பின்கோடு)\s*[:\-]?\s*(\d{4,6})\s*[।.]?\s*$",
     re.IGNORECASE,
 )
+# The same label with more text after it: "pincode is 400013. Please come tomorrow".
+_PINCODE_LABELLED_RE = re.compile(
+    r",?\s*(?:pincode|pin\s*code|pin|पिनकोड|पिन\s*कोड|பின்கோடு)"
+    r"(?:\s+(?:is|hai|है))?\s*[:\-]?\s*(\d{4,6})(?!\d)",
+    re.IGNORECASE,
+)
 _BARE_PINCODE_TAIL_RE = re.compile(r",\s*(\d{4,6})\s*[।.]?\s*$")
 
 # Landmark extraction (near X, landmark X, X ke paas, X के पास, X அருகில்)
@@ -120,6 +126,18 @@ def _drop_spoken_lead_in(line1: str) -> str:
     return best
 
 
+def _cut_after_pincode(body: str) -> tuple[str, str] | None:
+    """Split at a labelled pincode. Later sentences go; a landmark right after it stays."""
+    pin = _PINCODE_LABELLED_RE.search(body)
+    if not pin:
+        return None
+    landmark = re.match(r"\s*,[^,.।!?]+", body[pin.end() :])
+    keep = (
+        landmark[0] if landmark and any(p.search(landmark[0]) for p in _LANDMARK_PATTERNS) else ""
+    )
+    return body[: pin.start()].strip() + keep, pin.group(1)
+
+
 def parse_address(text: str) -> ParsedAddress | None:
     """Parse line1, landmark, and pincode locally from raw customer text.
 
@@ -131,7 +149,8 @@ def parse_address(text: str) -> ParsedAddress | None:
 
     # Check pincode-only correction turn first (short message with digits and no street words).
     pin_matches = _PINCODE_ONLY_RE.findall(cleaned)
-    before_pin = _PINCODE_TAIL_RE.sub("", cleaned)
+    cut = _cut_after_pincode(cleaned)
+    before_pin = cut[0] if cut else cleaned
     has_landmark_marker = any(p.search(before_pin) for p in _LANDMARK_PATTERNS)
     # "No. 5, 2nd Main, pincode 560041" has no street word but is still a full address.
     has_door_number = before_pin != cleaned and re.search(r"\d.*,|,.*\d", before_pin)
@@ -176,6 +195,8 @@ def parse_address(text: str) -> ParsedAddress | None:
         if bare_m:
             pincode = bare_m.group(1)
             body = body[: bare_m.start()].strip()
+        elif cut := _cut_after_pincode(body):
+            body, pincode = cut
 
     landmark: str | None = None
     for pat in _LANDMARK_PATTERNS:

@@ -20,6 +20,7 @@ _ALLOWED_KEYS = {
     "pages",
     "seen",
     "created_conversations",
+    "closed",
     "reason",
     "error",
 }
@@ -65,3 +66,5 @@ def configure_logging() -> None:
     handler.setFormatter(JsonIdFormatter())
     root.handlers = [handler]
     root.setLevel(logging.INFO)
+    # Its lines hold full paths, and chat and webhook paths contain secret tokens.
+    logging.getLogger("uvicorn.access").disabled = True

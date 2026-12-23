@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from datetime import datetime
 
+import pytest
+
 from app.agent.parser import parse
 from app.agent.state import AgentState, handle_timeout_tick, handle_turn
 from app.clock import IST
@@ -24,3 +26,52 @@ def test_stop_case_insensitive_and_no_subsequent_sends() -> None:
 def test_stop_inside_abusive_message_stays_abusive() -> None:
     res = parse("You people are useless idiots, stop wasting my time", "en")
     assert res.intent == "abusive"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "stop now",
+        "ok stop",
+        "STOP STOP",
+        "stop sir",
+        "stop \U0001f64f",
+        "please stop this",
+        "no, stop",
+        "band karo",
+        "stop kar do",
+        "बंद करो",
+        "स्टॉप",
+        "நிறுத்து",
+        "நிறுத்துங்கள்",
+        "தயவுசெய்து நிறுத்துங்க",
+    ],
+)
+def test_stop_with_filler_words_is_an_opt_out(text: str) -> None:
+    # Address chats never reach the model, so the rules alone must catch these.
+    conv = AgentState(language="en", reason_code="ADDRESS_ISSUE")
+    handle_turn(conv, text, datetime(2026, 12, 21, 11, 0, tzinfo=IST))
+    assert conv.actions_executed == [{"type": "opt_out"}]
+
+
+@pytest.mark.parametrize(
+    "text", ["stop at gate 2", "bus stop ke paas", "don't stop", "dukaan band hai", "ok", "no"]
+)
+def test_other_uses_of_stop_are_not_an_opt_out(text: str) -> None:
+    assert parse(text).intent != "opt_out"
+
+
+def test_a_wish_about_calls_with_a_booking_is_a_booking() -> None:
+    for text in (
+        "don't contact me before 10 am, deliver tomorrow morning",
+        "stop calling, just deliver tomorrow morning",
+    ):
+        res = parse(text)
+        assert (res.intent, res.day_offset, res.slot) == ("reattempt", 1, "morning")
+    for text in (
+        "don't contact me",
+        "stop calling me tomorrow morning",
+        "don't contact me, unsubscribe, not even tomorrow morning",
+        "don't message me, deliver tomorrow morning",
+    ):
+        assert parse(text).intent == "opt_out"

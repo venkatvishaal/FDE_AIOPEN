@@ -1,3 +1,4 @@
+{% set locked = conv.lock_until and conv.lock_until > now %}
 <div id="conv-detail" data-conv-id="{{ conv.id }}">
   <a href="/desk" class="back-link-mobile">Back to list</a>
 
@@ -5,8 +6,8 @@
     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
       <h2 style="margin:0;">{{ conv.brand }} {% if conv.is_sample %}<span class="badge">Sample</span>{% endif %}</h2>
       <div style="display:flex; gap:8px; align-items:center;">
-        <span class="badge lock-badge {% if conv.owner == 'desk' %}badge-desk{% endif %}" id="lock-badge">
-          {% if conv.owner == 'desk' %}Locked: {{ conv.lock_by or 'desk' }}{% else %}Bot active{% endif %}
+        <span class="badge lock-badge {% if locked or conv.state == 'desk' %}badge-desk{% endif %}" id="lock-badge">
+          {% if locked %}Locked: {{ conv.lock_by }}{% elif conv.state == 'desk' %}Waiting for desk{% else %}Bot active{% endif %}
         </span>
         <span class="badge badge-{{ conv.cutoff.tone }}">{{ conv.cutoff.label }}</span>
       </div>
@@ -42,7 +43,8 @@
   </div>
 
   <div class="action-bar">
-    {% if conv.owner == 'desk' and conv.lock_by == user %}
+    {% if locked and conv.lock_by == user %}
+    <button type="button" class="btn btn-outline" onclick="deskTakeover('{{ conv.id }}')">Keep for 15 more min</button>
     <button type="button" class="btn btn-outline" onclick="deskRelease('{{ conv.id }}')">Release to bot</button>
     {% else %}
     <button type="button" class="btn btn-outline" onclick="deskTakeover('{{ conv.id }}')">Take over</button>
@@ -81,6 +83,18 @@
     </form>
     <p class="meta" style="margin:8px 0 0;">Check who you are talking to before changing an address.</p>
   </div>
+
+  <details style="margin-top:16px;" open>
+    <summary><strong>Shipment timeline</strong></summary>
+    <table class="audit-table">
+      <thead><tr><th>Time (IST)</th><th>What happened</th><th>Detail</th></tr></thead>
+      <tbody>
+        {% for t in conv.timeline %}
+        <tr><td class="tabular">{{ t.at }}</td><td>{{ t.what }}</td><td>{{ t.detail | truncate(90) }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </details>
 
   <div style="margin-top:16px;">
     <h3>Intent history</h3>

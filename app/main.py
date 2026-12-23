@@ -3,6 +3,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hmac
+import json
+import logging
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -15,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from app.agent.scheduler import scheduler_loop
+from app.chat.eval_hooks import router as eval_router
 from app.chat.routes import router as chat_router
 from app.config import get_settings
 from app.db.conn import check_db, close_pool
@@ -25,8 +28,10 @@ from app.logging import configure_logging
 from app.outbox.writer import writer_loop
 from app.security import audit
 from app.security.headers import SecurityHeadersMiddleware
-from app.tms.poller import poll_loop
+from app.tms.poller import run_once
 from app.tms.webhook import router as webhook_router
+
+logger = logging.getLogger(__name__)
 
 _tms_status: Literal["ok", "degraded"] = "ok"
 
@@ -42,18 +47,16 @@ def get_tms_status() -> Literal["ok", "degraded"]:
 
 async def _resilient_poll_loop(interval_seconds: int = 60) -> None:
     """Wrapper that marks /health tms='degraded' when a poll cycle fails."""
-    from app.tms.poller import run_once
-
-    lock = asyncio.Lock()
     while True:
         try:
-            async with lock:
-                await asyncio.to_thread(run_once)
+            await asyncio.to_thread(run_once)
             set_tms_status("ok")
         except asyncio.CancelledError:
             raise
-        except Exception:
-            set_tms_status("degraded")
+        except Exception as exc:
+            logger.warning(json.dumps({"event": "poll_error", "error": type(exc).__name__}))
+            if not isinstance(exc, psycopg.Error):  # /health reports the database on its own
+                set_tms_status("degraded")
         await asyncio.sleep(interval_seconds)
 
 
@@ -62,6 +65,10 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     poller_task: asyncio.Task[None] | None = None
     writer_task: asyncio.Task[None] | None = None
     scheduler_task: asyncio.Task[None] | None = None
+    settings = get_settings()
+    missing = [k for k in ("AUDIT_CHAIN_KEY", "PII_HASH_SALT") if not getattr(settings, k)]
+    if settings.APP_ENV == "prod" and missing:
+        raise RuntimeError(f"Set these before starting in prod: {', '.join(missing)}")
     if os.getenv("ENABLE_POLLER", "1") != "0":
         poller_task = asyncio.create_task(_resilient_poll_loop(interval_seconds=60))
     if os.getenv("ENABLE_WRITER", "1") != "0":
@@ -79,12 +86,12 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         close_pool()
 
 
-_ = poll_loop  # retained import for clarity
 configure_logging()
 app = FastAPI(title="Dellivery NDR rescue desk", lifespan=lifespan)
 app.add_middleware(SecurityHeadersMiddleware)
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
 app.include_router(chat_router)
+app.include_router(eval_router)
 app.include_router(desk_router)
 app.include_router(webhook_router)
 

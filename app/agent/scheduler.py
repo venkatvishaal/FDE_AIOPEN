@@ -6,7 +6,7 @@ import logging
 from datetime import datetime
 from typing import Any
 
-from app.agent.replies import render_safe
+from app.agent.replies import first_message, render_safe
 from app.clock import now_ist
 from app.config import get_settings
 from app.db.conn import get_conn
@@ -14,10 +14,14 @@ from app.db.repo import add_message, start_conversation
 
 logger = logging.getLogger(__name__)
 
+# A chat the desk is not holding right now: a takeover lapses when its lock runs out.
+_BOT_TURN_SQL = "(owner = 'bot' OR lock_until < now())"
+
 # A booking the customer already confirmed belongs to the outbox writer, not to follow-ups.
-_WAITING_SQL = """
+_WAITING_SQL = f"""
     state IN ('awaiting_reply', 'awaiting_confirm')
     AND COALESCE((agent_state->>'in_flight')::boolean, false) = false
+    AND {_BOT_TURN_SQL}
 """
 
 
@@ -27,11 +31,12 @@ class PostgresSchedulerStore:
     def list_new(self, limit: int = 50) -> list[dict[str, Any]]:
         with get_conn() as conn:
             rows = conn.execute(
-                """
-                SELECT c.id, c.ndr_id, c.language, n.brand, n.item_name, n.cod_amount, n.awb
+                f"""
+                SELECT c.id, c.ndr_id, c.language, n.brand, n.item_name, n.cod_amount, n.awb,
+                       n.reason_code
                 FROM conversation c
                 JOIN ndr n ON n.ndr_id = c.ndr_id
-                WHERE c.state = 'new' AND c.owner = 'bot' AND n.status = 'open'
+                WHERE c.state = 'new' AND {_BOT_TURN_SQL} AND n.status = 'open'
                   AND NOT EXISTS (
                       SELECT 1 FROM opt_out o
                       JOIN pii_vault p ON p.phone_hash = o.phone_hash
@@ -68,7 +73,7 @@ class PostgresSchedulerStore:
                 FROM conversation c
                 JOIN ndr n ON n.ndr_id = c.ndr_id
                 LEFT JOIN pii_vault p ON p.ndr_id = c.ndr_id
-                WHERE {_WAITING_SQL} AND c.owner = 'bot'
+                WHERE {_WAITING_SQL} AND n.status = 'open'
                 ORDER BY c.created_at ASC
                 LIMIT %s
                 """,
@@ -98,10 +103,11 @@ class PostgresSchedulerStore:
                     return
         add_message(conv["id"], "out", "bot", text)
 
-    def handoff_to_desk(self, conv: dict[str, Any], text: str, ts: datetime) -> None:
+    def handoff_to_desk(self, conv: dict[str, Any]) -> None:
+        """Tells the customer nothing: one reminder is the limit."""
         with get_conn() as conn:
             with conn.transaction():
-                updated = conn.execute(
+                conn.execute(
                     f"""
                     UPDATE conversation
                     SET state = 'desk', owner = 'desk', outcome = 'no_reply'
@@ -109,9 +115,6 @@ class PostgresSchedulerStore:
                     """,
                     (conv["id"],),
                 )
-                if updated.rowcount != 1:
-                    return
-        add_message(conv["id"], "out", "bot", text)
 
 
 def _facts(conv: dict[str, Any]) -> dict[str, Any]:
@@ -121,6 +124,26 @@ def _facts(conv: dict[str, Any]) -> dict[str, Any]:
         "cod_amount": conv.get("cod_amount") or 0,
         "awb_last4": conv.get("awb_last4") or str(conv.get("awb") or "")[-4:],
     }
+
+
+def _text(conv: dict[str, Any], key: str) -> str | None:
+    """The message, or None if this row cannot be rendered: the other customers still get theirs."""
+    lang = str(conv.get("language") or "en")
+    try:
+        if key == "first_message":
+            return first_message(lang, str(conv.get("reason_code") or ""), **_facts(conv))
+        return render_safe(lang, key, **_facts(conv))
+    except ValueError as exc:
+        logger.warning(
+            json.dumps(
+                {
+                    "event": "scheduler_row_skipped",
+                    "conversation_id": conv["id"],
+                    "error": type(exc).__name__,
+                }
+            )
+        )
+        return None
 
 
 def run_tick(
@@ -140,8 +163,8 @@ def run_tick(
     stats = {"contacted": 0, "reminded": 0, "handed_off": 0, "skipped_opt_out": 0}
 
     for conv in active_store.list_new():
-        text = render_safe(str(conv.get("language") or "en"), "first_message", **_facts(conv))
-        if active_store.send_first(conv, text):
+        text = _text(conv, "first_message")
+        if text and active_store.send_first(conv, text):
             stats["contacted"] += 1
 
     rows = active_store.list_awaiting_reply()
@@ -155,11 +178,9 @@ def run_tick(
         if anchor is None:
             continue
         elapsed_min = (ts - anchor).total_seconds() / 60.0
-        fmt = _facts(conv)
 
         if elapsed_min >= hand_min:
-            text = render_safe(str(conv.get("language") or "en"), "handoff_desk", **fmt)
-            active_store.handoff_to_desk(conv, text, ts)
+            active_store.handoff_to_desk(conv)
             stats["handed_off"] += 1
             logger.info(
                 json.dumps(
@@ -173,7 +194,9 @@ def run_tick(
             continue
 
         if elapsed_min >= rem_min and conv.get("reminded_at") is None:
-            text = render_safe(str(conv.get("language") or "en"), "reminder", **fmt)
+            text = _text(conv, "reminder")
+            if not text:
+                continue
             active_store.send_reminder(conv, text, ts)
             stats["reminded"] += 1
             logger.info(

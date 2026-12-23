@@ -16,6 +16,7 @@ from app.desk.auth import require_desk_auth
 from app.desk.locks import compute_lock_update, holds_lock
 from app.desk.metrics import Metrics, load_metrics
 from app.outbox.queue import ActionConflict, enqueue
+from app.policy.brands import BRANDS
 from app.policy.gate import Allow, Ask, Handoff, Refuse, decide
 from app.policy.hijack import city_for_pincode
 from app.policy.promises import PromiseViolation, assert_no_promise
@@ -80,14 +81,28 @@ def _status_clause(status: str) -> str:
 
 
 def list_conversations_db(
-    status: str = "open", limit: int = 50, offset: int = 0, q: str = ""
+    status: str = "open",
+    limit: int = 50,
+    offset: int = 0,
+    q: str = "",
+    brand: str = "",
+    reason: str = "",
+    language: str = "",
 ) -> list[dict[str, Any]]:
-    """One page of chats. A search looks in every status."""
+    """One page of chats. A search looks in every status; the filters always apply."""
     where = _status_clause(status)
     params: list[Any] = []
     if q:
         where = "(strpos(n.awb, %s) > 0 OR n.ndr_id = %s)"
         params = [q.upper(), q.upper()]
+    for column, value in (
+        ("n.brand", brand),
+        ("n.reason_code", reason),
+        ("c.language", language),
+    ):
+        if value:
+            where += f" AND {column} = %s"
+            params.append(value)
     now = now_ist()
     with get_conn() as conn:
         rows = conn.execute(
@@ -124,6 +139,35 @@ def list_conversations_db(
     return out
 
 
+_DESK_EVENTS = {"desk_takeover": "Desk took over", "desk_release": "Desk released the chat"}
+
+
+def build_timeline(
+    conv: dict[str, Any], intents: list[dict[str, Any]], desk_events: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Everything that happened to the shipment, oldest first."""
+    rows: list[tuple[datetime | None, str, str]] = [
+        (conv["attempted_at"], f"Delivery attempt {conv['attempt_no']} failed", conv["reason_code"])
+    ]
+    for m in conv["messages"]:
+        rows.append((m["created_at"], f"{str(m['author']).capitalize()} message", m["text"]))
+    for i in intents:
+        kind = str(i["action"]["type"]).replace("_", " ")
+        rows.append((i["created_at"], f"Action approved: {kind}", ""))
+        if i["confirmed_at"]:
+            rows.append((i["confirmed_at"], f"TMS confirmed: {kind}", ""))
+        elif i["status"] in {"failed", "rejected"}:
+            when = i.get("sent_at") or i["created_at"]
+            rows.append((when, f"Action {i['status']}: {kind}", i["last_error"] or ""))
+    for e in desk_events:
+        if e["event"] in _DESK_EVENTS:
+            rows.append((e["ts"], _DESK_EVENTS[e["event"]], e["actor"]))
+    return [
+        {"at": at.astimezone(IST).strftime("%d %b %H:%M"), "what": what, "detail": detail}
+        for at, what, detail in sorted((r for r in rows if r[0]), key=lambda r: r[0])
+    ]
+
+
 def get_conversation_detail_db(conv_id: str) -> dict[str, Any] | None:
     with get_conn() as conn:
         row = conn.execute(
@@ -148,12 +192,16 @@ def get_conversation_detail_db(conv_id: str) -> dict[str, Any] | None:
         intents = conn.execute(
             """
             SELECT intent_id, action, status, attempts, last_status, last_error,
-                   created_at, confirmed_at
+                   created_at, sent_at, confirmed_at
             FROM action_intent
             WHERE conversation_id = %s
             ORDER BY created_at DESC
             """,
             (conv_id,),
+        ).fetchall()
+        # shortcut: no index on audit_log.ref; add one once the log passes about 100,000 rows.
+        desk_events = conn.execute(
+            "SELECT ts, actor, event FROM audit_log WHERE ref = %s ORDER BY seq", (conv_id,)
         ).fetchall()
 
     detail = dict(row)
@@ -175,6 +223,7 @@ def get_conversation_detail_db(conv_id: str) -> dict[str, Any] | None:
         }
         for i in intents
     ]
+    detail["timeline"] = build_timeline(detail, [dict(i) for i in intents], desk_events)
     detail["cutoff"] = compute_cutoff_strip(
         str(detail["state"]), int(detail["attempt_no"]), detail.get("outcome")
     )
@@ -182,18 +231,21 @@ def get_conversation_detail_db(conv_id: str) -> dict[str, Any] | None:
 
 
 def _set_lock_db(
-    conv_id: str, owner: str, lock_by: str | None, lock_until: datetime | None
-) -> None:
+    conv_id: str, user: str, owner: str, lock_by: str | None, lock_until: datetime | None
+) -> bool:
+    """Set or clear the lock. False if another agent took it since the page was read."""
     with get_conn() as conn:
         with conn.transaction():
-            conn.execute(
+            updated = conn.execute(
                 """
                 UPDATE conversation
                 SET owner = %s, lock_by = %s, lock_until = %s
                 WHERE id = %s
+                  AND (lock_by IS NULL OR lock_by = %s OR lock_until IS NULL OR lock_until <= %s)
                 """,
-                (owner, lock_by, lock_until, conv_id),
+                (owner, lock_by, lock_until, conv_id, user, now_ist()),
             )
+    return updated.rowcount == 1
 
 
 _CONFLICT_TEXT = {
@@ -221,6 +273,19 @@ def _format_refusal(decision: Ask | Refuse | Handoff) -> str:
     return f"Requires desk review: {decision.reason}"
 
 
+FILTER_OPTIONS = {
+    "brand": {name: name for name in sorted(BRANDS, key=str.lower)},
+    "reason": {
+        "CUSTOMER_NOT_REACHABLE": "Not reachable",
+        "ADDRESS_ISSUE": "Address issue",
+        "FUTURE_DELIVERY_REQUESTED": "Later date asked",
+        "CUSTOMER_REFUSED": "Refused",
+        "COD_NOT_READY": "Cash not ready",
+    },
+    "language": {"en": "English", "hi": "Hindi", "hinglish": "Hinglish", "ta": "Tamil"},
+}
+
+
 @router.get("/desk", response_class=HTMLResponse)
 def desk_page(
     request: Request,
@@ -228,12 +293,17 @@ def desk_page(
     status: Literal["open", "desk", "resolved"] = Query(default="open"),
     page: int = Query(default=1, ge=1, le=1000),
     q: str = Query(default="", max_length=40),
+    brand: str = Query(default="", max_length=60),
+    reason: str = Query(default="", max_length=60),
+    language: str = Query(default="", max_length=10),
 ) -> HTMLResponse:
     q = q.strip()
+    filters = {"brand": brand, "reason": reason, "language": language}
+    filters = {name: value for name, value in filters.items() if value}
     has_next = False
     try:
         convs = list_conversations_db(
-            status=status, limit=PAGE_SIZE + 1, offset=(page - 1) * PAGE_SIZE, q=q
+            status=status, limit=PAGE_SIZE + 1, offset=(page - 1) * PAGE_SIZE, q=q, **filters
         )
         has_next = len(convs) > PAGE_SIZE
         convs = convs[:PAGE_SIZE]
@@ -253,9 +323,13 @@ def desk_page(
         name="desk.html",
         context={
             "user": user,
+            "now": now_ist(),
             "status": status,
             "page": page,
             "q": q,
+            "filters": filters,
+            "here": {"status": status, **({"q": q} if q else {}), **filters},
+            "filter_options": FILTER_OPTIONS,
             "has_next": has_next,
             "conversations": convs,
             "selected": selected,
@@ -278,7 +352,7 @@ def desk_conversation_partial(
     return templates.TemplateResponse(
         request=request,
         name="desk_conversation.html",
-        context={"conv": conv, "user": user, "error": None, "notice": None},
+        context={"conv": conv, "user": user, "now": now_ist(), "error": None, "notice": None},
     )
 
 
@@ -325,7 +399,8 @@ def api_takeover(conv_id: str, user: DeskUser) -> dict[str, Any]:
     except PermissionError as exc:
         raise HTTPException(status_code=409, detail="Someone else is handling this chat.") from exc
 
-    _set_lock_db(conv_id, upd["owner"], upd["lock_by"], upd["lock_until"])
+    if not _set_lock_db(conv_id, user, upd["owner"], upd["lock_by"], upd["lock_until"]):
+        raise HTTPException(status_code=409, detail="Someone else is handling this chat.")
     audit.append("desk_takeover", conv_id, {"user": user}, actor=user)
     return {
         "ok": True,
@@ -343,7 +418,8 @@ def api_release(conv_id: str, user: DeskUser) -> dict[str, Any]:
     if conv.get("lock_by") and conv["lock_by"] != user:
         raise HTTPException(status_code=409, detail="Someone else is handling this chat.")
 
-    _set_lock_db(conv_id, "bot", None, None)
+    if not _set_lock_db(conv_id, user, "bot", None, None):
+        raise HTTPException(status_code=409, detail="Someone else is handling this chat.")
     audit.append("desk_release", conv_id, {"user": user}, actor=user)
     return {"ok": True, "owner": "bot"}
 

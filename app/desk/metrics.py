@@ -21,6 +21,9 @@ COST_NOTE = (
 
 
 class Metrics(BaseModel):
+    contacted: int
+    resolved: int
+    rescued_pct: float | None  # of the customers contacted
     open: int
     rescued: int
     rto: int
@@ -42,6 +45,7 @@ def compute_metrics_from_rows(
     llm_out_tokens: int = 0,
 ) -> Metrics:
     """Pure KPI computation. Cost covers sample chats only: `outbound_messages` counts theirs."""
+    contacted_cnt = 0
     open_cnt = 0
     rescued_cnt = 0
     sample_rescued = 0
@@ -55,6 +59,10 @@ def compute_metrics_from_rows(
         n = int(row.get("n", 1))  # load_metrics groups identical rows
         state = str(row.get("state") or "")
         outcome = str(row.get("outcome") or "")
+
+        # A chat replaced by a newer NDR may never have been sent; its successor is counted.
+        if state != "new" and outcome != "superseded":
+            contacted_cnt += n
 
         if state in {"new", "contacted", "awaiting_reply", "awaiting_confirm"}:
             open_cnt += n
@@ -85,6 +93,9 @@ def compute_metrics_from_rows(
     cost_per_rescue = round((msg_cost + llm_cost) / sample_rescued, 2) if sample_rescued else 0.0
 
     return Metrics(
+        contacted=contacted_cnt,
+        resolved=rescued_cnt + rto_cnt,
+        rescued_pct=round(100 * rescued_cnt / contacted_cnt, 1) if contacted_cnt else None,
         open=open_cnt,
         rescued=rescued_cnt,
         rto=rto_cnt,

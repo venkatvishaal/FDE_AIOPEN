@@ -8,6 +8,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from app.config import get_settings
+from app.policy.brands import brand_config, brand_language
 from app.policy.promises import assert_no_promise
 
 MESSAGES_DIR = Path(__file__).resolve().parents[1] / "templates" / "messages"
@@ -51,6 +52,37 @@ def reason_label(lang: str, reason: str) -> str:
 def render_safe(lang: str, key: str, **kwargs: Any) -> str:
     """Render a localized reply and enforce the no-promise guard."""
     template = load_messages(lang)[key]
-    text = template.format(**kwargs)
-    assert_no_promise(text)
+    # "Discount Combo Pack" is the product's own name, not something we promise.
+    assert_no_promise(template.format(**kwargs | {"brand": "", "item": ""}))
+    return template.format(**kwargs)
+
+
+def first_message(lang: str, reason_code: str, *, brand: str, **facts: Any) -> str:
+    """The opening message for this failure reason, in the brand's tone."""
+    lang = brand_language(brand, lang)
+    key = f"first_{reason_code.lower()}"
+    text = render_safe(
+        lang, key if key in load_messages(lang) else "first_message", brand=brand, **facts
+    )
+    if brand_config(brand).tone == "warm":
+        text += " " + load_messages(lang)["tone_warm"]
     return text
+
+
+_CONFIRMED_KEYS = {
+    "reattempt": "booked",
+    "address_update": "address_updated",
+    "prepaid": "prepaid_requested",
+    "rto": "rto_initiated",
+}
+
+
+def confirmed_text(lang: str, action: dict[str, Any], **facts: Any) -> str | None:
+    """What the customer hears once the TMS has accepted the action. None for an opt-out."""
+    key = _CONFIRMED_KEYS.get(action["type"])
+    if key is None:
+        return None
+    if action["type"] == "reattempt":
+        facts["date"] = date_label(lang, str(action["date"]))
+        facts["slot"] = slot_label(lang, str(action["slot"]))
+    return render_safe(lang, key, **facts)

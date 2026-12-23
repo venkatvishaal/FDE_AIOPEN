@@ -43,6 +43,7 @@ def test_metrics_counts_median_and_cost_estimate() -> None:
         llm_out_tokens=0,
     )
     assert m.open == 1
+    assert (m.contacted, m.resolved, m.rescued_pct) == (6, 3, 33.3)
     assert m.rescued == 2
     assert m.rto == 1
     assert m.desk_queue == 1

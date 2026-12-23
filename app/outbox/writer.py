@@ -8,8 +8,8 @@ from typing import Any
 
 import httpx
 
-from app.agent.replies import date_label
-from app.chat.channel import render_message, send_bot_message, slot_label
+from app.agent.replies import confirmed_text, render_safe
+from app.chat.channel import send_bot_message
 from app.clock import now_ist
 from app.db.conn import get_conn
 from app.policy.signing import IntentRejected, verify_intent
@@ -31,6 +31,39 @@ def _outcome_for_action(action_type: str) -> str:
         "rto": "rto_initiated",
         "opt_out": "opted_out",
     }.get(action_type, "resolved")
+
+
+def _notify(intent: dict[str, Any], text_for: Callable[[str, dict[str, Any]], str | None]) -> None:
+    """Tell the customer how the action ended. Never after a STOP."""
+    with get_conn() as conn:
+        row = conn.execute(
+            """
+            SELECT c.language, n.brand, n.item_name, n.awb,
+                   EXISTS (
+                       SELECT 1 FROM opt_out o
+                       JOIN pii_vault p ON p.phone_hash = o.phone_hash
+                       WHERE p.ndr_id = c.ndr_id
+                   ) AS is_opted_out
+            FROM conversation c
+            JOIN ndr n ON n.ndr_id = c.ndr_id
+            WHERE c.id = %s
+            """,
+            (intent["conversation_id"],),
+        ).fetchone()
+    if not row or row["is_opted_out"] or intent["action"].get("type") == "opt_out":
+        return
+    facts = {
+        "brand": row["brand"],
+        "item": row["item_name"] or "package",
+        "awb_last4": str(row["awb"])[-4:],
+    }
+    text = text_for(str(row["language"]), facts)
+    if text:
+        send_bot_message(intent["conversation_id"], text)
+
+
+def _desk_follows_up(lang: str, facts: dict[str, Any]) -> str:
+    return render_safe(lang, "handoff_desk", **facts)
 
 
 class PostgresOutboxStore:
@@ -84,6 +117,7 @@ class PostgresOutboxStore:
                     (intent["conversation_id"],),
                 )
         audit.append("intent_rejected", iid, {"reason": reason})
+        _notify(intent, _desk_follows_up)
 
     def mark_retry(
         self,
@@ -136,6 +170,7 @@ class PostgresOutboxStore:
                     (intent["conversation_id"],),
                 )
         audit.append("intent_failed", iid, {"attempts": attempts, "error": last_error})
+        _notify(intent, _desk_follows_up)
 
     def mark_confirmed(
         self,
@@ -149,7 +184,6 @@ class PostgresOutboxStore:
         action_type = str(action.get("type") or "")
         outcome = _outcome_for_action(action_type)
         ts = now_ist()
-        conv_info: dict[str, Any] | None = None
 
         with get_conn() as conn:
             with conn.transaction():
@@ -183,41 +217,12 @@ class PostgresOutboxStore:
                     """,
                     (action_type == "opt_out", outcome, ts, intent["conversation_id"]),
                 )
-                row = conn.execute(
-                    """
-                    SELECT c.language, n.brand, n.item_name, n.awb,
-                           EXISTS (
-                               SELECT 1 FROM opt_out o
-                               JOIN pii_vault p ON p.phone_hash = o.phone_hash
-                               WHERE p.ndr_id = c.ndr_id
-                           ) AS is_opted_out
-                    FROM conversation c
-                    JOIN ndr n ON n.ndr_id = c.ndr_id
-                    WHERE c.id = %s
-                    """,
-                    (intent["conversation_id"],),
-                ).fetchone()
-                if row:
-                    conv_info = dict(row)
-
-        if conv_info and not conv_info["is_opted_out"] and action_type == "reattempt":
-            lang = str(conv_info["language"])
-            msg = render_message(
-                lang,
-                "booked",
-                brand=conv_info["brand"],
-                item=conv_info["item_name"] or "package",
-                awb_last4=str(conv_info["awb"])[-4:],
-                date=date_label(lang, str(action["date"])),
-                slot=slot_label(lang, str(action["slot"])),
-            )
-            send_bot_message(intent["conversation_id"], msg)
-
         audit.append(
             "intent_confirmed",
             iid,
             {"action_type": action_type, "attempts": attempts, "status": http_status},
         )
+        _notify(intent, lambda lang, facts: confirmed_text(lang, action, **facts))
 
 
 def _dispatch_write(client: Any, intent: dict[str, Any]) -> tuple[int, dict[str, Any]]:

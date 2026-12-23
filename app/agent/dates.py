@@ -34,6 +34,12 @@ def _to_ist_date(now: datetime | date | None) -> date:
     return now
 
 
+def day_instead_of_sunday(sunday: date, today: date) -> date:
+    """Monday, or the Saturday before when Monday is past the 3-day window."""
+    monday = sunday + timedelta(days=1)
+    return monday if (monday - today).days <= 3 else sunday - timedelta(days=1)
+
+
 def resolve(
     *,
     day_offset: int | None = None,
@@ -42,7 +48,7 @@ def resolve(
 ) -> date | SundayConflict:
     """Resolve an IST delivery date within today..+3 days.
 
-    Returns SundayConflict(next_allowed=monday) if the resolved date is a Sunday.
+    Returns SundayConflict with the nearest bookable day if the resolved date is a Sunday.
     Raises ValueError if neither day_offset nor weekday is supplied, or out of window.
     """
     today = _to_ist_date(now)
@@ -58,11 +64,11 @@ def resolve(
         wanted = WEEKDAY_MAP[wd_key]
         delta = (wanted - today.weekday()) % 7
         target = today + timedelta(days=delta)
-        if delta > 3 and target.weekday() != 6:
+        if delta > 3:
             raise ValueError(f"weekday outside today..+3 window: {weekday}")
     else:
         raise ValueError("Either day_offset or weekday must be provided")
 
     if target.weekday() == 6:  # Sunday
-        return SundayConflict(requested=target, next_allowed=target + timedelta(days=1))
+        return SundayConflict(requested=target, next_allowed=day_instead_of_sunday(target, today))
     return target

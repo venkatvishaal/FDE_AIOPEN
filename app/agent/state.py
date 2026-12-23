@@ -3,50 +3,16 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any
 
 from app.agent.address import ParsedAddress, parse_address
-from app.agent.language import detect_language
-from app.agent.parser import parse
+from app.agent.dates import SundayConflict, resolve
+from app.agent.language import customer_language
+from app.agent.parser import is_yes_naming_a_slot, parse
 from app.agent.replies import date_label, reason_label, render_safe, slot_label
 from app.llm.client import LLMClient
-from app.policy.gate import Allow, Ask, Handoff, decide
-
-State = Literal[
-    "new",
-    "contacted",
-    "awaiting_reply",
-    "awaiting_confirm",
-    "resolved",
-    "desk",
-    "opted_out",
-    "closed",
-]
-
-ALLOWED_TRANSITIONS: dict[str, set[str]] = {
-    "new": {"contacted", "opted_out", "closed"},
-    "contacted": {"awaiting_reply", "awaiting_confirm", "resolved", "desk", "opted_out", "closed"},
-    "awaiting_reply": {
-        "awaiting_reply",
-        "awaiting_confirm",
-        "resolved",
-        "desk",
-        "opted_out",
-        "closed",
-    },
-    "awaiting_confirm": {
-        "awaiting_reply",
-        "awaiting_confirm",
-        "resolved",
-        "desk",
-        "opted_out",
-        "closed",
-    },
-    "resolved": {"desk", "opted_out"},
-    "desk": {"awaiting_reply", "resolved", "opted_out", "closed"},
-    "opted_out": set(),
-    "closed": {"desk", "opted_out"},
-}
+from app.policy.brands import brand_allows, brand_language
+from app.policy.gate import Allow, Ask, GateDecision, Handoff, decide
 
 PincodeChecker = Callable[[str], dict[str, Any]]
 ActionEnqueuer = Callable[[dict[str, Any]], Any]
@@ -61,15 +27,13 @@ CHANGE_INTENTS = {
     "confirm_no",
 }
 
-
-def can_transition(current: str, target: str) -> bool:
-    return target in ALLOWED_TRANSITIONS.get(current, set())
-
-
-def transition(current: str, target: str) -> str:
-    if not can_transition(current, target):
-        raise ValueError(f"Invalid conversation state transition: {current} -> {target}")
-    return target
+ACTION_OF_INTENT = {
+    "reattempt": "reattempt",
+    "address_update": "address_update",
+    "prepaid": "prepaid",
+    "rto_not_ordered": "rto",
+    "rto_not_wanted": "rto",
+}
 
 
 @dataclass
@@ -90,6 +54,7 @@ class AgentState:
     opted_out: bool = False
     pending_action: dict[str, Any] | None = None
     partial_address: dict[str, Any] | None = None
+    partial_slot: dict[str, str] = field(default_factory=dict)  # last "date" and "slot" named
     awaiting_step_up: bool = False
     step_up_passed: bool = False
     in_flight: bool = False  # the outbox has not confirmed the last action yet
@@ -152,6 +117,7 @@ def _execute_action(
 ) -> str:
     conv.actions_executed.append(dict(action))
     conv.partial_address = None
+    conv.partial_slot = {}
     conv.in_flight = True
     if enqueue_fn is not None:
         enqueue_fn(dict(action))
@@ -170,15 +136,15 @@ def _execute_action(
     if a_type == "address_update":
         conv.state = "resolved"
         conv.outcome = "address_updated"
-        return render_safe(conv.language, "address_updated", **fmt)
+        return render_safe(conv.language, "request_queued", **fmt)
     if a_type == "prepaid":
         conv.state = "resolved"
         conv.outcome = "prepaid_requested"
-        return render_safe(conv.language, "prepaid_requested", **fmt)
+        return render_safe(conv.language, "request_queued", **fmt)
     if a_type == "rto":
         conv.state = "resolved"
         conv.outcome = "rto_initiated"
-        return render_safe(conv.language, "rto_initiated", **fmt)
+        return render_safe(conv.language, "request_queued", **fmt)
     if a_type == "opt_out":
         conv.state = "opted_out"
         conv.opted_out = True
@@ -200,6 +166,61 @@ def _opt_out(conv: AgentState, now: datetime, enqueue_fn: ActionEnqueuer | None)
     return [reply]
 
 
+def _decide_slot(
+    conv: AgentState,
+    now: datetime,
+    *,
+    day_offset: int | None,
+    weekday: str | None,
+    slot: str | None,
+    refused_day: bool,
+) -> GateDecision:
+    """Ask the gate about a slot, filling a missing day or slot from the messages before."""
+    known = {} if refused_day else conv.partial_slot
+    proposal: dict[str, Any] = {
+        "type": "reattempt",
+        "day_offset": day_offset,
+        "weekday": weekday,
+        "slot": slot or conv.partial_slot.get("slot"),
+    }
+    if day_offset is None and weekday is None:
+        proposal["date"] = known.get("date")
+    return decide(
+        {"state": conv.state, "opted_out": conv.opted_out, "brand": conv.brand}, proposal, now
+    )
+
+
+def _remember_slot(
+    conv: AgentState,
+    now: datetime,
+    decision: GateDecision,
+    *,
+    day_offset: int | None,
+    weekday: str | None,
+    slot: str | None,
+) -> None:
+    """Keep the half the customer already gave, so the next message only has to add the rest."""
+    if isinstance(decision, Allow):
+        conv.partial_slot = {"date": decision.action["date"], "slot": decision.action["slot"]}
+        return
+    if not isinstance(decision, Ask):
+        return
+    params = decision.params or {}
+    if decision.question_key == "sunday_offer":
+        conv.partial_slot = {"date": str(params["next_date"]), "slot": str(params["slot"])}
+    elif decision.question_key == "ask_slot_passed":
+        conv.partial_slot.pop("slot", None)
+    elif decision.question_key == "ask_slot":
+        try:
+            day = resolve(day_offset=day_offset, weekday=weekday, now=now)
+        except ValueError:
+            return
+        named = day.requested if isinstance(day, SundayConflict) else day
+        conv.partial_slot = {"date": named.isoformat()}
+    elif slot:  # ask_day or ask_day_window
+        conv.partial_slot = {"slot": slot}
+
+
 def _handle_address_proposal(
     conv: AgentState,
     parsed_addr: ParsedAddress | None,
@@ -209,7 +230,7 @@ def _handle_address_proposal(
     fmt = _base_fmt(conv)
     if parsed_addr is None:
         if conv.partial_address:
-            return render_safe(conv.language, "ask_pincode", pincode="", **fmt)
+            return render_safe(conv.language, "ask_pincode_missing", **fmt)
         return render_safe(conv.language, "ask_address", **fmt)
 
     merged = dict(conv.partial_address or {})
@@ -253,10 +274,14 @@ def _handle_address_proposal(
         conv.outcome = decision.reason
         return render_safe(conv.language, "handoff_desk", **fmt)
     if isinstance(decision, Ask):
+        # A later "yes" must not confirm the action offered before this address.
+        conv.pending_action = None
+        conv.state = "awaiting_reply"
         if decision.question_key == "ask_pincode":
             bad_pin = str((decision.params or {}).get("pincode") or pin)
-            if bad_pin:
-                conv.rejected_pincodes.append(bad_pin)
+            if not bad_pin:
+                return render_safe(conv.language, "ask_pincode_missing", **fmt)
+            conv.rejected_pincodes.append(bad_pin)
             return render_safe(conv.language, "ask_pincode", pincode=bad_pin, **fmt)
         if decision.question_key == "step_up_verify":
             conv.awaiting_step_up = True
@@ -280,10 +305,7 @@ def handle_turn(
     if conv.opted_out or conv.state == "opted_out":
         return []
 
-    if not conv.preferred_language:
-        conv.language = detect_language(
-            text, preferred_language=conv.preferred_language, city=conv.city
-        )
+    conv.language = brand_language(conv.brand, customer_language(text, conv.language))
 
     # STOP wins in every other state, including resolved, closed and mid step-up.
     parsed = parse(text, conv.language)
@@ -361,10 +383,24 @@ def handle_turn(
     weekday = parsed.weekday
     slot = parsed.slot
 
+    pending = conv.pending_action
+    if (
+        intent == "reattempt"
+        and conv.state == "awaiting_confirm"
+        and pending
+        and pending["type"] == "reattempt"
+        and is_yes_naming_a_slot(text)
+    ):
+        named = _decide_slot(
+            conv, now, day_offset=day_offset, weekday=weekday, slot=slot, refused_day=False
+        )
+        if isinstance(named, Allow) and named.action == pending:
+            intent = "confirm_yes"
+
     # Call model ONLY when fast parser returns unclear or confidence < 0.7.
     llm_failed = False
     expects_address = conv.reason_code == "ADDRESS_ISSUE" or bool(conv.partial_address)
-    if intent == "unclear" or parsed.confidence < 0.7:
+    if intent == "unclear" or (parsed.confidence < 0.7 and intent != "confirm_yes"):
         if llm_client is not None:
             # The firewall cannot recognise every address, so the model sees no message
             # while one is expected. We ask once more, then hand over to the desk.
@@ -376,10 +412,13 @@ def handle_turn(
             if model_res is not None:
                 conv.decided_by_llm += 1
                 # The model may read a reply, but only an explicit yes can authorise a write.
-                intent = "unclear" if model_res.intent == "confirm_yes" else model_res.intent
-                day_offset = model_res.day_offset
-                weekday = model_res.weekday
-                slot = model_res.slot
+                read = "unclear" if model_res.intent == "confirm_yes" else model_res.intent
+                # A day or slot the rules found stands unless the model reads something else.
+                if read != "unclear" or intent != "reattempt":
+                    intent = read
+                    if model_res.day_offset is not None or model_res.weekday is not None:
+                        day_offset, weekday = model_res.day_offset, model_res.weekday
+                    slot = model_res.slot or slot
             else:
                 llm_failed = llm_client.provider != "off"
                 if expects_address and intent == "unclear" and not conv.asked_address_again:
@@ -430,10 +469,18 @@ def handle_turn(
                 return [reply]
         if intent == "confirm_no":
             conv.pending_action = None
+            conv.partial_slot = {}
             conv.state = "awaiting_reply"
             reply = render_safe(conv.language, "cancelled", **fmt)
             conv.bot_messages.append(reply)
             return [reply]
+
+    if intent in ACTION_OF_INTENT and not brand_allows(conv.brand, ACTION_OF_INTENT[intent]):
+        conv.state = "desk"
+        conv.outcome = "not_allowed_for_brand"
+        reply = render_safe(conv.language, "handoff_desk", **fmt)
+        conv.bot_messages.append(reply)
+        return [reply]
 
     # Lone pincode correction while waiting on an address update.
     parsed_addr = parse_address(text)
@@ -493,16 +540,15 @@ def handle_turn(
             return [reply]
 
     if intent == "reattempt":
-        decision = decide(
-            {"state": conv.state, "opted_out": conv.opted_out},
-            {
-                "type": "reattempt",
-                "day_offset": day_offset,
-                "weekday": weekday,
-                "slot": slot,
-            },
+        decision = _decide_slot(
+            conv,
             now,
+            day_offset=day_offset,
+            weekday=weekday,
+            slot=slot,
+            refused_day=parsed.refused_day,
         )
+        _remember_slot(conv, now, decision, day_offset=day_offset, weekday=weekday, slot=slot)
         if isinstance(decision, Allow):
             conv.pending_action = decision.action
             conv.state = "awaiting_confirm"
@@ -565,9 +611,7 @@ def handle_timeout_tick(
     if elapsed_minutes >= handoff_after_min:
         conv.state = "desk"
         conv.outcome = "no_reply"
-        msg = render_safe(conv.language, "handoff_desk", **_base_fmt(conv))
-        conv.bot_messages.append(msg)
-        return [msg]
+        return []  # one reminder is the limit: the desk takes over without another message
 
     if elapsed_minutes >= reminder_after_min and not conv.reminded:
         conv.reminded = True

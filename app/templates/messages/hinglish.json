@@ -1,5 +1,9 @@
 {
   "first_message": "Namaste, yeh Dellivery se aapke {brand} order ({item}, COD INR {cod_amount}, AWB last 4: {awb_last4}) ke baare mein message hai. Pichhli delivery attempt miss ho gayi. Hum chat par kabhi OTP, PIN ya payment details nahi maangte. Re-attempt kab karein (aaj se 3 din tak, Monday se Saturday — subah, dopahar ya shaam)?",
+  "first_address_issue": "Namaste, yeh Dellivery se aapke {brand} order ({item}, COD INR {cod_amount}, AWB last 4: {awb_last4}) ke baare mein message hai. Courier ko aapka address nahi mila. Hum chat par kabhi OTP, PIN ya payment details nahi maangte. Kripya poora address bhejein: ghar ya flat number, gali, paas ka landmark aur 6-digit pincode.",
+  "first_cod_not_ready": "Namaste, yeh Dellivery se aapke {brand} order ({item}, COD INR {cod_amount}, AWB last 4: {awb_last4}) ke baare mein message hai. Courier aaya tab cash ready nahi tha. Hum chat par kabhi OTP, PIN ya payment details nahi maangte. Link se pay karne ke liye \"pay online\" likhein, ya cash delivery ke liye din aur slot bhejein (aaj se 3 din tak, Monday se Saturday — subah, dopahar ya shaam).",
+  "first_customer_refused": "Namaste, yeh Dellivery se aapke {brand} order ({item}, COD INR {cod_amount}, AWB last 4: {awb_last4}) ke baare mein message hai. Courier ne bataya ki parcel nahi liya gaya. Hum chat par kabhi OTP, PIN ya payment details nahi maangte. Agar parcel chahiye toh din aur slot bhejein (aaj se 3 din tak, Monday se Saturday — subah, dopahar ya shaam). Nahi chahiye toh \"nahi chahiye\" likhein.",
+  "first_future_delivery_requested": "Namaste, yeh Dellivery se aapke {brand} order ({item}, COD INR {cod_amount}, AWB last 4: {awb_last4}) ke baare mein message hai. Aapne kisi aur din delivery maangi thi. Hum chat par kabhi OTP, PIN ya payment details nahi maangte. Kaun sa din aur slot theek rahega (aaj se 3 din tak, Monday se Saturday — subah, dopahar ya shaam)?",
   "confirm_prompt": "Theek hai. Aapka {brand} order ({item}, AWB last 4: {awb_last4}) {date} ({slot}) ko re-attempt ke liye book karein? Confirm karne ke liye HAAN ya badalne ke liye NAHI likhein.",
   "confirm_reattempt": "Theek hai. Aapka {brand} order ({item}, AWB last 4: {awb_last4}) {date} ({slot}) ko re-attempt ke liye book karein? Confirm karne ke liye HAAN ya badalne ke liye NAHI likhein.",
   "confirm_address": "Kripya {brand} ({item}, AWB last 4: {awb_last4}) ke naye address ki confirm karein: {line1}, landmark {landmark}, pincode {pincode}. Confirm ke liye HAAN ya badalne ke liye NAHI likhein.",
@@ -7,9 +11,9 @@
   "confirm_rto": "Kripya confirm karein ki kya aap apna {brand} order ({item}, AWB last 4: {awb_last4}) wapas bhejna chahte hain ({reason_label}). Confirm ke liye HAAN ya naya slot lene ke liye NAHI likhein.",
   "booking_queued": "{date} ({slot}) ke liye booking queue mein hai. Confirm hote hi update mil jayega.",
   "booked": "Ho gaya. Aapka {brand} order ({item}, AWB last 4: {awb_last4}) {date} ({slot}) ke liye book ho gaya hai. Dhanyavaad.",
-  "address_updated": "Ho gaya. Aapke {brand} order ({item}, AWB last 4: {awb_last4}) ka naya address courier ko update karne ke liye bhej diya gaya hai.",
-  "prepaid_requested": "Ho gaya. Aapke {brand} order ({item}, AWB last 4: {awb_last4}) ke online payment link ka request bhej diya gaya hai.",
-  "rto_initiated": "Ho gaya. Aapke {brand} order ({item}, AWB last 4: {awb_last4}) ka return request darj ho gaya hai.",
+  "address_updated": "Ho gaya. Aapke {brand} order ({item}, AWB last 4: {awb_last4}) ka naya address courier ko mil gaya hai.",
+  "prepaid_requested": "Ho gaya. Aapka {brand} order ({item}, AWB last 4: {awb_last4}) online payment par switch ho gaya hai. Payment link Dellivery bhejega.",
+  "rto_initiated": "Ho gaya. Aapka {brand} order ({item}, AWB last 4: {awb_last4}) brand ko return kiya jayega.",
   "sunday_offer": "Sunday ko delivery nahi hoti. Kya {next_date} ({slot}) chalega? Confirm ke liye HAAN likhein ya koi aur din batayein.",
   "ask_pincode": "Yeh pincode ({pincode}) verify nahi ho paaya. Kripya sahi 6-digit pincode bhejein.",
   "step_up_verify": "Safety ke liye, yeh pincode ({pincode}) doosre region ka hai. Kripya is order mein registered mobile number ke aakhri 4 digit batayein.",
@@ -35,5 +39,8 @@
   "slot_evening": "shaam",
   "weekdays": "Mon Tue Wed Thu Fri Sat Sun",
   "months": "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec",
-  "still_sending": "Aapka pichhla request abhi courier ko bheja ja raha hai. Badalna ho toh ek minute baad phir se likhein."
+  "still_sending": "Aapka pichhla request abhi courier ko bheja ja raha hai. Badalna ho toh ek minute baad phir se likhein.",
+  "tone_warm": "Aapki madad karke humein khushi hogi.",
+  "request_queued": "Aapka request abhi courier ko bheja ja raha hai. Darj hote hi hum yahin confirm karenge.",
+  "ask_pincode_missing": "Kripya is address ka 6-digit pincode bhi bhejein."
 }

@@ -14,6 +14,7 @@ from app.agent.state import AgentState, handle_timeout_tick, handle_turn
 from app.clock import IST, freeze, now_ist
 from app.llm.cache import MemoryLLMCache
 from app.llm.client import LLMClient
+from app.outbox.memory import MemoryOutboxStore
 from app.outbox.queue import build_signed_intent
 from app.outbox.writer import process_once
 from app.policy.signing import verify_intent
@@ -33,77 +34,6 @@ WRITE_EVENT_TYPES = {
     "RTO_INITIATED",
     "OPTED_OUT",
 }
-
-
-class ReplayOutboxStore:
-    """In-memory signed-outbox store for replay runs (zero DB pollution)."""
-
-    def __init__(self) -> None:
-        self.intents: dict[str, dict[str, Any]] = {}
-        self.next_due: dict[str, float] = {}
-        self.rejected: int = 0
-        self.failed: int = 0
-
-    def add(self, intent: dict[str, Any]) -> None:
-        self.intents[intent["intent_id"]] = dict(intent)
-
-    def fetch_due(self, now_ts: float, limit: int = 500) -> list[dict[str, Any]]:
-        rows = [
-            dict(r)
-            for iid, r in self.intents.items()
-            if r["status"] in {"approved", "queued"} and self.next_due.get(iid, 0.0) <= now_ts
-        ]
-        return rows[:limit]
-
-    def mark_rejected(self, intent: dict[str, Any], reason: str) -> None:
-        self.intents[intent["intent_id"]]["status"] = "rejected"
-        self.intents[intent["intent_id"]]["last_error"] = reason
-        self.rejected += 1
-
-    def mark_retry(
-        self,
-        intent: dict[str, Any],
-        *,
-        attempts: int,
-        last_status: int | None,
-        last_error: str,
-        next_due_ts: float,
-    ) -> None:
-        iid = intent["intent_id"]
-        row = self.intents[iid]
-        row["status"] = "queued"
-        row["attempts"] = attempts
-        row["last_status"] = last_status
-        row["last_error"] = last_error
-        self.next_due[iid] = next_due_ts
-
-    def mark_failed(
-        self,
-        intent: dict[str, Any],
-        *,
-        attempts: int,
-        last_status: int | None,
-        last_error: str,
-    ) -> None:
-        row = self.intents[intent["intent_id"]]
-        row["status"] = "failed"
-        row["attempts"] = attempts
-        row["last_status"] = last_status
-        row["last_error"] = last_error
-        self.failed += 1
-
-    def mark_confirmed(
-        self,
-        intent: dict[str, Any],
-        *,
-        attempts: int,
-        http_status: int,
-    ) -> None:
-        row = self.intents[intent["intent_id"]]
-        row["status"] = "confirmed"
-        row["attempts"] = attempts
-        row["last_status"] = http_status
-        row["last_error"] = None
 
 
 def _load_gold_pools() -> dict[tuple[str, str], list[dict[str, Any]]]:
@@ -173,7 +103,7 @@ def run_replay(*, use_fake: bool = True, chaos: bool = False) -> dict[str, Any]:
     pools = _load_gold_pools()
     rr_idx: dict[tuple[str, str], int] = collections.defaultdict(int)
     llm = LLMClient(provider="off", cache=MemoryLLMCache())
-    store = ReplayOutboxStore()
+    store = MemoryOutboxStore()
     sim_now = [BASE_NOW.timestamp()]
 
     resolved_by_action: collections.Counter[str] = collections.Counter()
@@ -323,7 +253,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Replay NDRs through the agent and signed outbox.")
     parser.add_argument("--fake", action="store_true", help="Run against in-memory FakeTMS")
     parser.add_argument(
-        "--chaos", action="store_true", help="Inject 20% timeouts (and 5% 500s on fake)"
+        "--chaos", action="store_true", help="Inject 20%% timeouts (and 5%% 500s on fake)"
     )
     args = parser.parse_args()
 

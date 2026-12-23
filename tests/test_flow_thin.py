@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 import os
-from datetime import date, datetime
+from datetime import datetime
 from typing import Any
 
 import respx
 from fastapi.testclient import TestClient
 
-from app.agent.parser import is_confirm_no, is_confirm_yes, parse_reattempt, pick_language
+from app.agent.parser import is_confirm_no, is_confirm_yes, pick_language
 from app.clock import IST, freeze
 from app.db import repo
 
@@ -24,30 +24,7 @@ def test_pick_language_rules() -> None:
     assert pick_language(None, "Bengaluru") == "en"
 
 
-def test_parser_english_and_hinglish_and_sunday() -> None:
-    monday = date(2026, 12, 21)
-    p = parse_reattempt("kal shaam", monday)
-    assert p is not None
-    assert p.date == "2026-12-22"
-    assert p.slot == "evening"
-
-    p2 = parse_reattempt("parso subah", monday)
-    assert p2 is not None
-    assert p2.date == "2026-12-23"
-    assert p2.slot == "morning"
-
-    p3 = parse_reattempt("day after tomorrow afternoon", monday)
-    assert p3 is not None
-    assert p3.date == "2026-12-23"
-    assert p3.slot == "afternoon"
-
-    # Saturday + "kal" skips Sunday -> Monday
-    saturday = date(2026, 12, 26)
-    p4 = parse_reattempt("tomorrow morning", saturday)
-    assert p4 is not None
-    assert p4.date == "2026-12-28"
-    assert p4.slot == "morning"
-
+def test_plain_yes_and_no() -> None:
     assert is_confirm_yes("Haan sahi hai") is True
     assert is_confirm_yes("yes") is True
     assert is_confirm_yes("nahi") is False

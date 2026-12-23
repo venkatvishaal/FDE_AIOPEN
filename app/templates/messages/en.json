@@ -1,5 +1,9 @@
 {
   "first_message": "Hello, this is Dellivery regarding your {brand} order ({item}, COD INR {cod_amount}, AWB ending {awb_last4}). Our delivery attempt was missed. We never ask for OTP, PIN, or payment details on chat. When can we re-attempt delivery (today to 3 days ahead, Monday to Saturday — morning, afternoon, or evening)?",
+  "first_address_issue": "Hello, this is Dellivery regarding your {brand} order ({item}, COD INR {cod_amount}, AWB ending {awb_last4}). The courier could not find your address. We never ask for OTP, PIN, or payment details on chat. Please send the full address: house or flat number, street, a nearby landmark and the 6-digit pincode.",
+  "first_cod_not_ready": "Hello, this is Dellivery regarding your {brand} order ({item}, COD INR {cod_amount}, AWB ending {awb_last4}). The cash was not ready when the courier came. We never ask for OTP, PIN, or payment details on chat. Write \"pay online\" to pay by link instead, or send a day and slot for cash on delivery (today to 3 days ahead, Monday to Saturday — morning, afternoon, or evening).",
+  "first_customer_refused": "Hello, this is Dellivery regarding your {brand} order ({item}, COD INR {cod_amount}, AWB ending {awb_last4}). The courier noted that the parcel was not accepted. We never ask for OTP, PIN, or payment details on chat. If you still want it, send a day and slot (today to 3 days ahead, Monday to Saturday — morning, afternoon, or evening). If not, write \"return it\".",
+  "first_future_delivery_requested": "Hello, this is Dellivery regarding your {brand} order ({item}, COD INR {cod_amount}, AWB ending {awb_last4}). You asked for delivery on another day. We never ask for OTP, PIN, or payment details on chat. Which day and slot suit you (today to 3 days ahead, Monday to Saturday — morning, afternoon, or evening)?",
   "confirm_prompt": "Got it. We can re-attempt your {brand} order ({item}, AWB ending {awb_last4}) on {date} ({slot}). Please reply YES to confirm or NO to pick another slot.",
   "confirm_reattempt": "Got it. We can re-attempt your {brand} order ({item}, AWB ending {awb_last4}) on {date} ({slot}). Please reply YES to confirm or NO to pick another slot.",
   "confirm_address": "Please confirm your updated delivery address for {brand} ({item}, AWB ending {awb_last4}): {line1}, landmark {landmark}, pincode {pincode}. Reply YES to confirm or NO to change it.",
@@ -7,9 +11,9 @@
   "confirm_rto": "Please confirm if you want us to return your {brand} order ({item}, AWB ending {awb_last4}) to the brand ({reason_label}). Reply YES to confirm or NO to reschedule delivery.",
   "booking_queued": "Booking now for {date} ({slot}). We will confirm shortly once updated with the courier.",
   "booked": "Done. Your {brand} order ({item}, AWB ending {awb_last4}) is booked for re-attempt on {date} ({slot}). Thank you.",
-  "address_updated": "Done. Your updated address for {brand} ({item}, AWB ending {awb_last4}) is queued with the courier.",
-  "prepaid_requested": "Done. We have requested an online payment link from our system for your {brand} order ({item}, AWB ending {awb_last4}).",
-  "rto_initiated": "Done. We have recorded the return request for your {brand} order ({item}, AWB ending {awb_last4}).",
+  "address_updated": "Done. The courier now has your updated address for {brand} ({item}, AWB ending {awb_last4}).",
+  "prepaid_requested": "Done. Your {brand} order ({item}, AWB ending {awb_last4}) is switched to online payment. Dellivery will send you the payment link.",
+  "rto_initiated": "Done. Your {brand} order ({item}, AWB ending {awb_last4}) will be returned to the brand.",
   "sunday_offer": "We do not deliver on Sundays. Would {next_date} ({slot}) work for you? Reply YES to confirm or pick another day.",
   "ask_pincode": "That pincode ({pincode}) could not be verified as serviceable. Please share a valid 6-digit pincode.",
   "step_up_verify": "For your safety, this pincode ({pincode}) is in a different region. Please share the last 4 digits of the mobile number registered on this order.",
@@ -35,5 +39,8 @@
   "slot_evening": "evening",
   "weekdays": "Mon Tue Wed Thu Fri Sat Sun",
   "months": "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec",
-  "still_sending": "Your last request is still being sent to the courier. If you want to change it, please write again in a minute."
+  "still_sending": "Your last request is still being sent to the courier. If you want to change it, please write again in a minute.",
+  "tone_warm": "We are happy to help.",
+  "request_queued": "Sending your request to the courier now. We will confirm here as soon as it is recorded.",
+  "ask_pincode_missing": "Please also share the 6-digit pincode for this address."
 }

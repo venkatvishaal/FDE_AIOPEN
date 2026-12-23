@@ -60,10 +60,13 @@ def _setup_desk_env(monkeypatch: Any) -> dict[str, Any]:
         lambda cid: dict(state["conv"]) if cid == "conv-d1" else None,
     )
 
-    def fake_set_lock(cid: str, owner: str, lock_by: str | None, lock_until: Any) -> None:
+    def fake_set_lock(
+        cid: str, user: str, owner: str, lock_by: str | None, lock_until: Any
+    ) -> bool:
         state["conv"]["owner"] = owner
         state["conv"]["lock_by"] = lock_by
         state["conv"]["lock_until"] = lock_until
+        return True
 
     monkeypatch.setattr(desk_routes, "_set_lock_db", fake_set_lock)
     monkeypatch.setattr(
@@ -271,13 +274,16 @@ def test_desk_pages_searches_and_shows_every_tile(monkeypatch: Any) -> None:
     )
     with TestClient(app) as client:
         assert "judge-pass-1" in client.get("/").text
-        page = client.get("/desk?status=desk&page=2&q=%201001%20", auth=("judge", "judge-pass-1"))
+        page = client.get(
+            "/desk?status=desk&page=2&q=%201001%20&brand=Plum&reason=",
+            auth=("judge", "judge-pass-1"),
+        )
     assert page.status_code == 200
-    assert calls == [{"status": "desk", "limit": 51, "offset": 50, "q": "1001"}]
+    assert calls == [{"status": "desk", "limit": 51, "offset": 50, "q": "1001", "brand": "Plum"}]
     assert page.text.count("conv-row-head") == 50
-    assert "status=desk&amp;q=1001&amp;page=1" in page.text
-    assert "status=desk&amp;q=1001&amp;page=3" in page.text
-    for label in ("Re-attempts", "Returned", "Median to resolve"):
+    assert "status=desk&amp;q=1001&amp;brand=Plum&amp;page=1" in page.text
+    assert "status=desk&amp;q=1001&amp;brand=Plum&amp;page=3" in page.text
+    for label in ("Contacted", "Rescued %", "Re-attempts", "Returned", "Median to resolve"):
         assert label in page.text
 
 
@@ -291,3 +297,56 @@ def test_judge_login_is_off_without_a_password(monkeypatch: Any) -> None:
     with TestClient(app) as client:
         assert "Desk login for judges" not in client.get("/").text
         assert client.get("/desk", auth=("judge", "")).status_code == 401
+
+
+def test_a_lapsed_lock_offers_takeover_again(monkeypatch: Any) -> None:
+    state = _setup_desk_env(monkeypatch)
+    from app.main import app
+
+    now = datetime(2026, 12, 23, 11, 0, tzinfo=IST)
+    state["conv"].update(owner="desk", lock_by="desk", cutoff={"tone": "risk", "width_pct": 50})
+    url = "/desk/partials/conversation/conv-d1"
+    with freeze(now), TestClient(app) as client:
+        for minutes, shown, hidden in (
+            (5, "Release to bot", ">Take over<"),
+            (-1, ">Take over<", "Release to bot"),
+        ):
+            state["conv"]["lock_until"] = now + timedelta(minutes=minutes)
+            page = client.get(url, auth=("desk", "desk-pass-123456")).text
+            assert shown in page
+            assert hidden not in page
+
+
+def test_timeline_merges_messages_actions_and_desk_events_in_order() -> None:
+    t0 = datetime(2026, 12, 23, 10, 0, tzinfo=IST)
+
+    def at(minutes: int) -> datetime:
+        return t0 + timedelta(minutes=minutes)
+
+    conv = {
+        "attempted_at": t0,
+        "attempt_no": 2,
+        "reason_code": "ADDRESS_ISSUE",
+        "messages": [
+            {"created_at": at(1), "author": "bot", "text": "Hi"},
+            {"created_at": at(9), "author": "desk", "text": "Hello"},
+        ],
+    }
+    base = {"last_error": None, "sent_at": None, "confirmed_at": None}
+    intents = [
+        {**base, "action": {"type": "rto"}, "status": "failed", "created_at": at(5)}
+        | {"sent_at": at(6), "last_error": "http_500"},
+        {**base, "action": {"type": "prepaid"}, "status": "confirmed", "created_at": at(2)}
+        | {"confirmed_at": at(3)},
+    ]
+    events = [{"ts": at(8), "actor": "asha", "event": "desk_takeover"}]
+    assert [t["what"] for t in desk_routes.build_timeline(conv, intents, events)] == [
+        "Delivery attempt 2 failed",
+        "Bot message",
+        "Action approved: prepaid",
+        "TMS confirmed: prepaid",
+        "Action approved: rto",
+        "Action failed: rto",
+        "Desk took over",
+        "Desk message",
+    ]

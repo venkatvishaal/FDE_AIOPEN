@@ -57,6 +57,9 @@ class Settings(BaseSettings):
     REMINDER_AFTER_MIN: int = 60
     HANDOFF_AFTER_MIN: int = 120
 
+    # POST /api/eval/conversations for the judges' test customers; 404 while off
+    ENABLE_EVAL_HOOKS: bool = False
+
     # Allowed payment link domains (comma-separated)
     ALLOWED_PAYMENT_DOMAINS: str = ""
 

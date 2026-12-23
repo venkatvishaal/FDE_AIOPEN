@@ -3,15 +3,17 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Any
 
+from app.agent import scheduler
 from app.agent.scheduler import run_tick
 from app.clock import IST
+from app.policy.promises import PromiseViolation
 
 
 class FakeSchedulerStore:
     def __init__(self, rows: list[dict[str, Any]]) -> None:
         self.rows = rows
         self.sent_reminders: list[tuple[str, str]] = []
-        self.handed_off: list[tuple[str, str]] = []
+        self.handed_off: list[str] = []
         self.first: list[tuple[str, str]] = []
 
     def list_new(self, limit: int = 50) -> list[dict[str, Any]]:
@@ -31,10 +33,10 @@ class FakeSchedulerStore:
         conv["reminded_at"] = ts
         self.sent_reminders.append((conv["id"], text))
 
-    def handoff_to_desk(self, conv: dict[str, Any], text: str, ts: datetime) -> None:
+    def handoff_to_desk(self, conv: dict[str, Any]) -> None:
         conv["state"] = "desk"
         conv["outcome"] = "no_reply"
-        self.handed_off.append((conv["id"], text))
+        self.handed_off.append(conv["id"])
 
 
 def test_scheduler_one_reminder_then_desk_skips_opt_out() -> None:
@@ -112,7 +114,7 @@ def test_scheduler_one_reminder_then_desk_skips_opt_out() -> None:
         handoff_after_min=120,
     )
     assert s4["handed_off"] == 1
-    assert [x[0] for x in store.handed_off] == ["c-active"]
+    assert store.handed_off == ["c-active"]
     assert rows[0]["state"] == "desk"
     assert rows[1]["reminded_at"] is None
 
@@ -135,3 +137,25 @@ def test_scheduler_contacts_new_customer_once() -> None:
     assert run_tick(store=store, now=t0)["contacted"] == 0
     ((_, text),) = store.first
     assert all(fact in text for fact in ("Plum", "Serum", "599", "0003"))
+
+
+def test_product_name_with_a_promise_word_is_still_contacted() -> None:
+    row = {"id": "c-disc", "awb": "DLV10004", "brand": "Plum", "item_name": "Discount Combo Pack"}
+    store = FakeSchedulerStore([{**row, "language": "en", "state": "new"}])
+    assert run_tick(store=store)["contacted"] == 1
+
+
+def test_one_bad_row_does_not_stop_the_others(monkeypatch: Any) -> None:
+    def render(_lang: str, _key: str, **facts: Any) -> str:
+        if facts["brand"] == "Bad":
+            raise PromiseViolation("refund")
+        return "hello"
+
+    monkeypatch.setattr(scheduler, "first_message", render)
+    rows = [
+        {"id": brand, "awb": "DLV1", "brand": brand, "language": "en", "state": "new"}
+        for brand in ("Bad", "Good")
+    ]
+    store = FakeSchedulerStore(rows)
+    assert run_tick(store=store)["contacted"] == 1
+    assert [x[0] for x in store.first] == ["Good"]
