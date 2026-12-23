@@ -440,7 +440,7 @@ h3 { font-size: 16px; line-height: 24px; font-weight: 600; margin: 0 0 8px; }
 /* Responsive: 820 px stacks list and detail */
 @media (max-width: 900px) {
   .desk-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .desk-list-pane {
     border-right: none;

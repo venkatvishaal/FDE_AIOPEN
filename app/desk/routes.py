@@ -86,7 +86,7 @@ def list_conversations_db(
     where = _status_clause(status)
     params: list[Any] = []
     if q:
-        where = "(strpos(n.awb, %s) > 0 OR strpos(n.ndr_id, %s) > 0)"
+        where = "(strpos(n.awb, %s) > 0 OR n.ndr_id = %s)"
         params = [q.upper(), q.upper()]
     now = now_ist()
     with get_conn() as conn:
