@@ -57,7 +57,8 @@ def evaluate_set(
     cache = MemoryLLMCache()
     llm_client = LLMClient(
         provider=active_provider,
-        model=model,
+        # Named, so the score belongs to one model and never to the backup.
+        model=model or (settings.GEMINI_MODEL if active_provider == "gemini" else None),
         cache=cache,
         daily_cap=settings.LLM_DAILY_CALL_CAP,
     )

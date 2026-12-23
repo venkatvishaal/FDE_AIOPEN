@@ -74,3 +74,26 @@ def test_chat_page_labels_follow_the_customer_language() -> None:
         assert ui["never_ask"] in html and "OTP" in ui["never_ask"]
         for key in ("back_home", "verify_title", "never_ask", "send"):
             assert f">{english[key]}<" not in html, (lang, key)
+
+
+def test_every_key_of_the_voice_call_is_understood_in_every_language() -> None:
+    """The call sends the words on the key, so the rules must read them without the model."""
+    for lang in ("en", "hi", "hinglish", "ta"):
+        ui = load_messages(lang)
+        intents = {
+            "call_pay": "prepaid",
+            "call_return": "rto_not_wanted",
+            "call_person": "needs_person",
+            "call_yes": "confirm_yes",
+            "call_no": "confirm_no",
+        }
+        for key, intent in intents.items():
+            assert parse(ui[key], lang).intent == intent, (lang, key)
+        for offset, day in enumerate(("call_today", "call_tomorrow", "call_day_after")):
+            for slot in ("morning", "afternoon", "evening"):
+                read = parse(f"{ui[day]} {ui[f'slot_{slot}']}", lang)
+                assert (read.intent, read.day_offset, read.slot) == ("reattempt", offset, slot), (
+                    lang,
+                    day,
+                    slot,
+                )

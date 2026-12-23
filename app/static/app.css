@@ -453,6 +453,23 @@ button.alert-error { font: inherit; text-align: left; cursor: pointer; }
 
 .back-link-mobile { display: none; margin-bottom: 12px; }
 
+/* Voice call on the customer page */
+.call {
+  width: min(420px, calc(100vw - 32px));
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  padding: 24px;
+  color: var(--ink);
+}
+.call::backdrop { background: rgb(31 42 68 / 0.6); }
+.call p { margin: 0 0 16px; }
+.call-text { font-size: 16px; line-height: 24px; }
+.call-keys, .call-end { display: grid; gap: 8px; margin-bottom: 16px; }
+.call .btn { min-height: 48px; font-size: 16px; }
+.call-keys .btn { justify-content: flex-start; text-align: left; }
+.call-keys b { flex: 0 0 24px; }
+.call [hidden] { display: none; }
+
 /* Wide screens: the list and the open chat scroll on their own */
 @media (min-width: 901px) {
   .desk-shell { height: 100vh; }

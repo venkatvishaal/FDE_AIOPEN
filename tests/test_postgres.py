@@ -32,6 +32,7 @@ from app.desk.routes import (
     get_conversation_detail_db,
     list_conversations_db,
 )
+from app.llm.cache import PostgresLLMCache
 from app.llm.client import ModelIntent
 from app.outbox.queue import ActionConflict, build_signed_intent, enqueue
 from app.outbox.writer import PostgresOutboxStore, process_once
@@ -488,3 +489,48 @@ def test_an_evaluation_chat_is_on_the_desk_but_out_of_reach_of_our_workers() -> 
         enqueue(str(_chat(ours)["id"]), {"ndr_id": ours, "awb": awb}, BOOKING)["status"]
         == "approved"
     )
+
+
+def test_only_a_silent_customer_can_be_rung() -> None:
+    ndr_id, awb = _ids()
+    repo.upsert_ndr_batch([_event(ndr_id, awb)])
+    conv_id = str(_chat(ndr_id)["id"])
+    until = now_ist() + timedelta(minutes=2)
+    assert not repo.start_call(conv_id, "asha", until)  # not contacted yet
+    assert repo.start_conversation(conv_id, "Hello")
+
+    assert _set_lock_db(conv_id, "ravi", "desk", "ravi", until)
+    assert not repo.start_call(conv_id, "asha", until)
+    assert repo.start_call(conv_id, "ravi", until)
+    row = _chat(ndr_id)
+    assert (row["owner"], row["lock_by"], row["lock_until"]) == ("bot", None, None)
+    assert not repo.start_call(conv_id, "ravi", until)  # already ringing
+    assert repo.end_ring(conv_id)
+    assert not repo.end_ring(conv_id)
+
+    repo.add_message(conv_id, "in", "customer", "Hi")
+    assert not repo.start_call(conv_id, "asha", until)  # the customer is waiting for us
+    repo.add_message(conv_id, "out", "bot", "Which day?")
+    with get_conn() as conn:
+        conn.execute(
+            "UPDATE conversation SET state = 'desk', owner = 'desk', outcome = 'no_reply', "
+            "agent_state = '{\"model_turns\": 1}' WHERE id = %s",
+            (conv_id,),
+        )
+    assert repo.start_call(conv_id, "asha", now_ist() - timedelta(seconds=1))
+    assert not repo.end_ring(conv_id)  # nobody picked up in time
+    assert repo.start_call(conv_id, "asha", until)
+    assert _chat(ndr_id)["agent_state"]["model_turns"] == 1
+    with get_conn() as conn:
+        conn.execute("UPDATE conversation SET outcome = 'x' WHERE id = %s", (conv_id,))
+    assert repo.end_ring(conv_id)
+    assert not repo.start_call(conv_id, "asha", until)  # a chat that needs a person
+
+
+def test_the_daily_model_count_is_per_model() -> None:
+    cache = PostgresLLMCache()
+    model = uuid.uuid4().hex
+    total = cache.count_today()
+    cache.record_usage(model, 1, 1, cached=False)
+    cache.record_usage(model, 1, 1, cached=True)
+    assert (cache.count_today(model), cache.count_today()) == (1, total + 1)

@@ -137,7 +137,7 @@ _NEEDS_PERSON_RE = re.compile(
     r"(?:real\s+|actual\s+)?(?:person|human|someone|somebody|agent|executive|representative)|"
     r"(?:insaan|kisi)\s+se\s+baat\s+kar(?:ni|na|ao|wao|a\s+do))\b|"
     r"शिकायत|मैनेजर|कस्टमर\s*केयर|किसी\s*(?:इंसान\s*)?से\s*बात\s*कर|"
-    r"புகார்|மேலாளர்|மேனேஜர்|(?:மனிதர்|ஒருவர்|யாராவது)\S*\s+பேச",
+    r"புகார்|மேலாளர்|மேனேஜர்|(?:மனிதர|ஒருவர|யாராவது|யாரிட)\S*\s+பேச",
     re.IGNORECASE,
 )
 

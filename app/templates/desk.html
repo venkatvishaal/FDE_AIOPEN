@@ -143,7 +143,7 @@
   }
   let pressed;  // Enter in a form also clicks its submit button
   pane.addEventListener("click", (event) => { pressed = event.target.closest("button"); }, true);
-  const BUSY = { takeover: "Taking over", release: "Releasing", messages: "Sending", actions: "Sending to TMS" };
+  const BUSY = { takeover: "Taking over", release: "Releasing", call: "Calling", messages: "Sending", actions: "Sending to TMS" };
   // One path for every desk write: the button says it is going, then the chat reloads with the result.
   async function deskPost(id, path, body, done) {
     const isOpen = () => document.getElementById("conv-detail")?.dataset.convId === id;
@@ -179,6 +179,8 @@
   const deskTakeover = (id) => deskPost(id, "takeover", null,
     () => "You are handling this chat. The bot will not reply until you release it.");
   const deskRelease = (id) => deskPost(id, "release", null, () => "The bot is handling this chat again.");
+  const deskCall = (id) => deskPost(id, "call", null,
+    () => "Ringing on the customer's chat page for 2 minutes. The bot runs the call.");
   const deskAction = (id, action) => deskPost(id, "actions", { action },
     (d) => `Queued intent ${d.intent_id.slice(0, 8)} (${d.status}).`);
   function deskSendMsg(event, id) {

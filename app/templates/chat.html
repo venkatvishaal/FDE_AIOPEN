@@ -49,6 +49,19 @@
   </div>
 </div>
 
+<dialog id="call" class="call" aria-labelledby="call-title">
+  <h2 id="call-title">{{ ui.call_title }}</h2>
+  <p class="muted">{{ conv.brand }}, AWB {{ conv.awb_last4 }}</p>
+  <p id="call-text" class="call-text" role="status"></p>
+  <p id="call-no-voice" class="meta" hidden>{{ ui.call_no_voice }}</p>
+  <div id="call-keys" class="call-keys"></div>
+  <div class="call-end">
+    <button id="call-answer" type="button" class="btn">{{ ui.call_answer }}</button>
+    <button id="call-close" type="button" class="btn btn-outline">{{ ui.call_decline }}</button>
+  </div>
+  <p class="meta">{{ ui.call_note }} {{ ui.never_ask }}</p>
+</dialog>
+
 <script>
   const form = document.getElementById("chat-form");
   const input = document.getElementById("chat-input");
@@ -98,7 +111,9 @@
     try {
       const resp = await fetch(window.location.pathname + "/messages");
       if (!resp.ok) return;
-      const { messages } = await resp.json();
+      const { messages, ringing } = await resp.json();
+      if (ringing && !call.open) ring();
+      else if (!ringing && isRinging) stopRing();
       if (sendBtn.disabled || messages.length === thread.children.length) return;
       // Add only what is new, so a screen reader does not read the whole chat again.
       const inStep = [...thread.children].every((el, i) => el.lastChild.textContent === messages[i]?.text);
@@ -109,15 +124,12 @@
     } catch (err) { /* offline: the next poll tries again */ }
   }, 5000);
 
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const text = input.value.trim();
-    if (!text || sendBtn.disabled) return;
+  // Sends one customer message and shows the replies. Returns the answer, or null if it failed.
+  async function send(text) {
     errBox.hidden = true;
     const sent = appendMsg("customer", text);
     thread.append(typing);
     toEnd();
-    input.value = "";
     sendBtn.disabled = true;
     try {
       const resp = await fetch(window.location.pathname + "/messages", {
@@ -131,15 +143,136 @@
       typing.remove();
       for (const m of data.messages || []) appendMsg(m.author, m.text);
       if (follow) toEnd();
+      return data;
     } catch (err) {
       typing.remove();
       sent.remove();
-      input.value = text;
-      errBox.hidden = false;
+      return null;
     } finally {
       sendBtn.disabled = false;
-      input.focus();
     }
+  }
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const text = input.value.trim();
+    if (!text || sendBtn.disabled) return;
+    input.value = "";
+    if (!await send(text)) {
+      input.value = text;
+      errBox.hidden = false;
+    }
+    if (!call.open) input.focus();
+  });
+
+  // Voice call: the page reads each menu aloud and every key sends its words as a chat message,
+  // so the agent, the yes/no question and the rules are the same as in the chat.
+  const ui = {{ ui | tojson }};
+  const greeting = {{ ui.call_greeting.format(brand=conv.brand, awb_last4=conv.awb_last4) | tojson }};
+  const call = document.getElementById("call");
+  const callText = document.getElementById("call-text");
+  const callKeys = document.getElementById("call-keys");
+  const answerBtn = document.getElementById("call-answer");
+  const closeBtn = document.getElementById("call-close");
+  const voiceLang = {{ {"en": "en", "ta": "ta"}.get(conv.language, "hi") | tojson }};
+  const synth = window.speechSynthesis;
+  synth?.getVoices();  // browsers load the list on the first request
+  let isRinging = false, day;
+
+  const say = (label, text = label) => () => tell(text);
+  const pickDay = (label) => () => { day = label; menu(slotMenu, ui.call_ask_slot); };
+  const pickSlot = (label) => () => tell(`${day} ${label}`);  // the day is known only now
+  const mainMenu = [
+    ["1", ui.call_time, () => menu(dayMenu, ui.call_ask_day)],
+    ["2", ui.call_pay, say(ui.call_pay)],
+    ["3", ui.call_return, say(ui.call_return)],
+    ["9", ui.call_stop, say(ui.call_stop, "STOP")],
+    ["0", ui.call_person, say(ui.call_person)],
+  ];
+  const dayMenu = [ui.call_today, ui.call_tomorrow, ui.call_day_after].map((d, i) => [`${i + 1}`, d, pickDay(d)]);
+  const slotMenu = [ui.slot_morning, ui.slot_afternoon, ui.slot_evening].map((s, i) => [`${i + 1}`, s, pickSlot(s)]);
+  const yesNoMenu = [["1", ui.call_yes, say(ui.call_yes)], ["2", ui.call_no, say(ui.call_no)]];
+
+  function speak(text) {
+    synth?.cancel();
+    const voices = (synth?.getVoices() || []).filter((v) => v.lang.toLowerCase().startsWith(voiceLang));
+    const voice = voices.find((v) => v.localService) || voices[0];
+    document.getElementById("call-no-voice").hidden = Boolean(voice);
+    // An online voice sends the text to its maker, so it never gets an address (it has a pincode).
+    if (!voice || (!voice.localService && /\d{6}/.test(text))) return;
+    const speech = new SpeechSynthesisUtterance(text);
+    speech.voice = voice;
+    speech.lang = voice.lang;
+    synth.speak(speech);
+  }
+
+  function menu(options, text) {
+    callText.textContent = text;
+    callKeys.replaceChildren(...options.map(([key, label, act]) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "btn btn-outline";
+      button.dataset.key = key;
+      const digit = document.createElement("b");
+      digit.textContent = key;
+      button.append(digit, ` ${label}`);
+      button.onclick = act;
+      return button;
+    }));
+    (callKeys.firstChild || closeBtn).focus();
+    speak([text, ...options.map(([key, label]) => `${key}, ${label}.`)].join(" "));
+  }
+
+  async function tell(text) {
+    synth?.cancel();
+    if (sendBtn.disabled) return;
+    callKeys.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+    callText.textContent = typing.textContent;
+    const data = await send(text);
+    if (!call.open) return;
+    if (!data) return menu(mainMenu, ui.call_failed);
+    const reply = data.messages.map((m) => m.text).join(" ");
+    if (data.state === "awaiting_confirm") menu(yesNoMenu, reply);
+    else if (data.state === "awaiting_reply") menu(mainMenu, reply);
+    else menu([], `${reply} ${ui.call_ended}`);
+  }
+
+  const answer = (answered) => fetch(window.location.pathname + "/call", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ answered }),
+  }).catch(() => ({ ok: false }));
+
+  function ring() {
+    isRinging = true;
+    callText.textContent = "";
+    document.getElementById("call-no-voice").hidden = true;
+    callKeys.replaceChildren();
+    answerBtn.hidden = false;
+    answerBtn.disabled = false;
+    closeBtn.textContent = ui.call_decline;
+    call.showModal();
+  }
+  function stopRing() { isRinging = false; if (!answerBtn.hidden) call.close(); }
+
+  answerBtn.addEventListener("click", async () => {
+    answerBtn.disabled = true;
+    const picked = await answer(true);
+    if (!picked.ok) return stopRing();
+    isRinging = false;
+    answerBtn.hidden = true;
+    closeBtn.textContent = ui.call_hang_up;
+    menu(mainMenu, greeting);
+  });
+  closeBtn.addEventListener("click", () => call.close());
+  call.addEventListener("close", () => {
+    synth?.cancel();
+    if (isRinging) answer(false);
+    isRinging = false;
+    input.focus();
+  });
+  call.addEventListener("keydown", (e) => {
+    callKeys.querySelector(`[data-key="${CSS.escape(e.key)}"]:enabled`)?.click();
   });
 </script>
 {% endblock %}

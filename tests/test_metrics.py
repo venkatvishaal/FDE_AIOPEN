@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from types import SimpleNamespace
+
+import pytest
 
 from app.clock import IST
 from app.desk.metrics import compute_metrics_from_rows
+from app.llm.client import _call_gemini
 
 
 def test_metrics_counts_median_and_cost_estimate() -> None:
@@ -59,3 +63,26 @@ def test_metrics_counts_median_and_cost_estimate() -> None:
     rows.append({**rows[1], "is_sample": False})
     m = compute_metrics_from_rows(rows, outbound_messages=20, llm_calls_today=0)
     assert (m.rescued, m.cost_per_rescue_inr_est) == (3, 1.45)
+
+
+def test_model_tokens_are_priced_at_the_paid_list_price() -> None:
+    rows = [{"state": "resolved", "outcome": "reattempt_scheduled", "is_sample": True}]
+    m = compute_metrics_from_rows(
+        rows,
+        outbound_messages=0,
+        llm_calls_today=0,
+        llm_in_tokens=1_000_000,
+        llm_out_tokens=1_000_000,
+    )
+    # (USD 0.30 in + USD 2.50 out) * 93 INR
+    assert m.cost_per_rescue_inr_est == 260.4
+
+
+def test_thinking_tokens_count_as_output(monkeypatch: pytest.MonkeyPatch) -> None:
+    usage = SimpleNamespace(
+        prompt_token_count=100, candidates_token_count=20, thoughts_token_count=30
+    )
+    reply = SimpleNamespace(text="{}", usage_metadata=usage)
+    models = SimpleNamespace(generate_content=lambda **_: reply)
+    monkeypatch.setattr("google.genai.Client", lambda **_: SimpleNamespace(models=models))
+    assert _call_gemini("m", "k", "s", "p") == ("{}", 100, 50)

@@ -26,6 +26,7 @@ from app.chat.channel import (
 from app.clock import IST, now_ist
 from app.config import get_settings
 from app.db.repo import (
+    end_ring,
     get_conversation_by_token,
     get_pii,
     get_random_sample_token,
@@ -38,6 +39,7 @@ from app.llm.cache import PostgresLLMCache
 from app.llm.client import LLMClient
 from app.outbox.queue import ActionConflict, enqueue
 from app.policy.hijack import city_for_pincode
+from app.security import audit
 from app.tms.client import get_tms_client
 
 logger = logging.getLogger(__name__)
@@ -102,8 +104,18 @@ class MessageOut(BaseModel):
     created_at: str
 
 
+class ThreadResponse(BaseModel):
+    messages: list[MessageOut]
+    ringing: bool = False
+
+
 class MessagesResponse(BaseModel):
     messages: list[MessageOut]
+    state: str | None = None  # after this message; None if the agent did not handle it
+
+
+class CallIn(BaseModel):
+    answered: bool
 
 
 def _serialize_message(msg: dict[str, Any]) -> MessageOut:
@@ -156,6 +168,11 @@ def _desk_owns(conv: dict[str, Any], now: datetime) -> bool:
     if lock_until is not None and lock_until > now:
         return True
     return conv["state"] == "desk" and conv.get("outcome") != "no_reply"
+
+
+def _is_ringing(conv: dict[str, Any], now: datetime) -> bool:
+    until = (conv.get("agent_state") or {}).get("ringing_until")
+    return bool(until) and not conv["is_opted_out"] and datetime.fromisoformat(until) > now
 
 
 def _load_agent(conv: dict[str, Any], history: list[dict[str, Any]]) -> AgentState:
@@ -233,15 +250,32 @@ def chat_page(request: Request, token: str) -> HTMLResponse:
     )
 
 
-@router.get("/c/{token}/messages", response_model=MessagesResponse)
-def get_messages(token: str) -> MessagesResponse:
+@router.get("/c/{token}/messages", response_model=ThreadResponse)
+def get_messages(token: str) -> ThreadResponse:
     """The whole thread, so an open page shows desk replies and booking confirmations."""
     if not chat_poll_limiter.allow(token):
         raise HTTPException(status_code=429, detail="Too many requests")
     conv = get_conversation_by_token(token)
     if not conv:
         raise HTTPException(status_code=404, detail="Conversation not found")
-    return MessagesResponse(messages=[_serialize_message(m) for m in list_messages(conv["id"])])
+    return ThreadResponse(
+        messages=[_serialize_message(m) for m in list_messages(conv["id"])],
+        ringing=_is_ringing(conv, now_ist()),
+    )
+
+
+@router.post("/c/{token}/call")
+def answer_call(token: str, body: CallIn) -> dict[str, bool]:
+    """The customer picks up or declines. What they press then arrives as chat messages."""
+    _enforce_rate_limit(token)
+    conv = get_conversation_by_token(token)
+    if not conv:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    if conv["is_opted_out"] or not end_ring(conv["id"]):
+        raise HTTPException(status_code=409, detail="The call has ended")
+    event = "call_answered" if body.answered else "call_declined"
+    audit.append(event, conv["id"], actor="customer")
+    return {"ok": True}
 
 
 @router.post("/c/{token}/messages", response_model=MessagesResponse)
@@ -343,4 +377,4 @@ def post_customer_message(token: str, body: MessageIn) -> MessagesResponse:
                 return MessagesResponse(messages=[])
 
     sent = [send_bot_message(conv["id"], reply) for reply in replies]
-    return MessagesResponse(messages=[_serialize_message(m) for m in sent])
+    return MessagesResponse(messages=[_serialize_message(m) for m in sent], state=agent.state)

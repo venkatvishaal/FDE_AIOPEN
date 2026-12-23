@@ -495,3 +495,47 @@ def save_agent_turn(
                 ),
             )
     return updated.rowcount == 1
+
+
+def start_call(conversation_id: str, user: str, until: datetime) -> bool:
+    """Ring a customer who has not replied and give the chat back to the bot. False if not allowed.
+
+    `agent_state.ringing_until` is the ring; saving any later agent turn drops it.
+    """
+    now = now_ist()
+    with get_conn() as conn:
+        with conn.transaction():
+            updated = conn.execute(
+                """
+                UPDATE conversation c
+                SET owner = 'bot', lock_by = NULL, lock_until = NULL,
+                    agent_state = COALESCE(c.agent_state, '{}'::jsonb)
+                                  || jsonb_build_object('ringing_until', %s::text)
+                WHERE c.id = %s
+                  AND (c.state IN ('awaiting_reply', 'awaiting_confirm')
+                       OR (c.state = 'desk' AND c.outcome = 'no_reply'))
+                  AND COALESCE((c.agent_state->>'in_flight')::boolean, false) = false
+                  AND COALESCE((c.agent_state->>'ringing_until')::timestamptz <= %s, true)
+                  AND (c.lock_by IS NULL OR c.lock_by = %s OR c.lock_until IS NULL
+                       OR c.lock_until <= %s)
+                  AND EXISTS (SELECT 1 FROM ndr n WHERE n.ndr_id = c.ndr_id AND n.status = 'open')
+                  AND (SELECT m.author FROM message m WHERE m.conversation_id = c.id
+                       ORDER BY m.created_at DESC LIMIT 1) IS DISTINCT FROM 'customer'
+                """,
+                (until.isoformat(), conversation_id, now, user, now),
+            )
+    return updated.rowcount == 1
+
+
+def end_ring(conversation_id: str) -> bool:
+    """The customer picked up or declined. False if nothing was ringing any more."""
+    with get_conn() as conn:
+        with conn.transaction():
+            updated = conn.execute(
+                """
+                UPDATE conversation SET agent_state = agent_state - 'ringing_until'
+                WHERE id = %s AND (agent_state->>'ringing_until')::timestamptz > %s
+                """,
+                (conversation_id, now_ist()),
+            )
+    return updated.rowcount == 1

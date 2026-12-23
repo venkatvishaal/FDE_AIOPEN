@@ -48,13 +48,13 @@ The first two can only be proven with live deliveries. The pilot build measures 
 - English, Hindi, Hinglish and Tamil, following the language the customer writes in
 - New slot, corrected address after a pincode check, switch to prepaid, return, opt-out
 - One confirmed action per shipment, written to the TMS once, even when the TMS loses its reply
-- One reminder, then the desk
+- One reminder, then the desk, which can start a voice call in the customer's chat page
 - Desk screen: live list, filters, chat, timeline, takeover and metrics
 - Settings per brand: tone, allowed actions and languages
 
 ## Out of scope
 
-- Real WhatsApp sending (simulated chat page), voice calls
+- Real WhatsApp sending and real phone calls (both are simulated on a web page)
 - Refunds, discounts or any price change
 - Predicting which parcels will be returned
 - Choosing the courier or planning routes

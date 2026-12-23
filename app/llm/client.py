@@ -16,6 +16,8 @@ from app.llm.cache import MemoryLLMCache, prompt_hash
 from app.llm.firewall import FirewallBlocked, assert_safe_for_llm, prepare_payload
 
 logger = logging.getLogger(__name__)
+# Each has its own free limits, so one takes over when the other is full or failing.
+FREE_GEMINI_MODELS = ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite")
 PROMPT_PATH = Path(__file__).resolve().parent / "prompts" / "classify_v1.txt"
 
 
@@ -77,7 +79,10 @@ def _call_gemini(
     )
     usage = getattr(resp, "usage_metadata", None)
     in_tok = getattr(usage, "prompt_token_count", 0) or 0
-    out_tok = getattr(usage, "candidates_token_count", 0) or 0
+    # Google bills thinking as output but reports it apart.
+    out_tok = (getattr(usage, "candidates_token_count", 0) or 0) + (
+        getattr(usage, "thoughts_token_count", 0) or 0
+    )
     return resp.text or "", int(in_tok), int(out_tok)
 
 
@@ -125,6 +130,10 @@ class LLMClient:
             self.model = settings.OLLAMA_MODEL
         else:
             self.model = settings.GEMINI_MODEL
+        # A caller that names a model (an eval run) measures that model alone.
+        self.models = [self.model]
+        if self.provider == "gemini" and model is None:
+            self.models += [m for m in FREE_GEMINI_MODELS if m != self.model][:1]
         self.daily_cap = daily_cap if daily_cap is not None else int(settings.LLM_DAILY_CALL_CAP)
         self.api_key = settings.GEMINI_API_KEY
         self.ollama_url = settings.OLLAMA_URL
@@ -151,22 +160,24 @@ class LLMClient:
             logger.warning(json.dumps({"event": "llm_firewall_blocked", "reason": exc.reason}))
             return None
 
-        p_hash = prompt_hash(masked_prompt, self.model)
-        cached = self.cache.get(p_hash, self.model)
-        if cached is not None:
-            try:
-                validated = ModelIntent.model_validate(cached)
-                self.cache.record_usage(self.model, 0, 0, cached=True)
-                return validated
-            except Exception:
-                pass
+        for model in self.models:
+            cached = self.cache.get(prompt_hash(masked_prompt, model), model)
+            if cached is not None:
+                try:
+                    validated = ModelIntent.model_validate(cached)
+                    self.cache.record_usage(model, 0, 0, cached=True)
+                    return validated
+                except Exception:
+                    pass
 
-        if self.cache.count_today() >= self.daily_cap:
+        # The cap is per model, like Google's daily limit.
+        usable = [m for m in self.models if self.cache.count_today(m) < self.daily_cap]
+        if not usable:
             logger.info(json.dumps({"event": "llm_daily_cap_hit", "cap": self.daily_cap}))
             return None
 
-        # Retry once on invalid JSON or transient error.
-        for attempt in range(2):
+        # Retry once on invalid JSON or an error, on the other model if there is one.
+        for attempt, model in enumerate((usable[0], usable[-1])):
             try:
                 if self._transport_fn is not None:
                     raw, in_tok, out_tok = self._transport_fn(self.system_prompt, masked_prompt)
@@ -174,26 +185,27 @@ class LLMClient:
                     if not self.api_key:
                         return None
                     raw, in_tok, out_tok = _call_gemini(
-                        self.model, self.api_key, self.system_prompt, masked_prompt
+                        model, self.api_key, self.system_prompt, masked_prompt
                     )
                 elif self.provider == "ollama":
                     raw, in_tok, out_tok = _call_ollama(
-                        self.ollama_url, self.model, self.system_prompt, masked_prompt
+                        self.ollama_url, model, self.system_prompt, masked_prompt
                     )
                 else:
                     return None
 
                 parsed = _extract_json(raw)
                 validated = ModelIntent.model_validate(parsed)
-                self.cache.set(p_hash, self.model, validated.model_dump())
-                self.cache.record_usage(self.model, in_tok, out_tok, cached=False)
+                self.cache.set(prompt_hash(masked_prompt, model), model, validated.model_dump())
+                self.cache.record_usage(model, in_tok, out_tok, cached=False)
                 return validated
             except Exception as exc:
-                self.cache.record_usage(self.model, 0, 0, cached=False)
+                self.cache.record_usage(model, 0, 0, cached=False)
                 logger.warning(
                     json.dumps(
                         {
                             "event": "llm_call_error",
+                            "model": model,
                             "attempt": attempt + 1,
                             "error": type(exc).__name__,
                         }

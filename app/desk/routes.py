@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 
 from app.clock import IST, now_ist
 from app.db.conn import get_conn
-from app.db.repo import TEST_TENANT, add_message, list_messages
+from app.db.repo import TEST_TENANT, add_message, list_messages, start_call
 from app.desk.auth import require_desk_auth
 from app.desk.locks import compute_lock_update, holds_lock
 from app.desk.metrics import Metrics, load_metrics
@@ -27,6 +27,7 @@ templates = Jinja2Templates(directory="app/templates")
 router = APIRouter()
 
 PAGE_SIZE = 50
+RING_TIME = timedelta(minutes=2)
 
 DeskUser = Annotated[str, Depends(require_desk_auth)]
 
@@ -140,7 +141,13 @@ def list_conversations_db(
     return out
 
 
-_DESK_EVENTS = {"desk_takeover": "Desk took over", "desk_release": "Desk released the chat"}
+_DESK_EVENTS = {
+    "desk_takeover": "Desk took over",
+    "desk_release": "Desk released the chat",
+    "desk_call": "Voice call started",
+    "call_answered": "Voice call answered",
+    "call_declined": "Voice call declined",
+}
 
 
 def build_timeline(
@@ -424,6 +431,26 @@ def api_release(conv_id: str, user: DeskUser) -> dict[str, Any]:
         raise HTTPException(status_code=409, detail="Someone else is handling this chat.")
     audit.append("desk_release", conv_id, {"user": user}, actor=user)
     return {"ok": True, "owner": "bot"}
+
+
+@router.post("/desk/api/conversations/{conv_id}/call")
+def api_call(conv_id: str, user: DeskUser) -> dict[str, bool]:
+    """Ring a customer who has not replied. The bot runs the call, so this ends a takeover."""
+    conv = get_conversation_detail_db(conv_id)
+    if not conv:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    if conv.get("is_opted_out") or conv["state"] == "opted_out":
+        raise HTTPException(status_code=409, detail="Customer opted out. No more calls.")
+    if conv.get("is_test"):
+        raise HTTPException(status_code=409, detail="Test chat: it has no page to ring.")
+    if not start_call(conv_id, user, now_ist() + RING_TIME):
+        raise HTTPException(
+            status_code=409,
+            detail="Cannot call now: only a customer who has not replied, whose chat nobody else "
+            "is handling and whose phone is not already ringing.",
+        )
+    audit.append("desk_call", conv_id, {"user": user}, actor=user)
+    return {"ok": True}
 
 
 @router.post("/desk/api/conversations/{conv_id}/messages")

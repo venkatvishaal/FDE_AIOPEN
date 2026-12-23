@@ -10,13 +10,14 @@ from app.clock import now_ist
 from app.db.conn import get_conn
 
 WHATSAPP_UTILITY_INR_PER_MSG = 0.145
-# Paid Flash-Lite reference list price estimate (~INR per 1M tokens at 85 INR/USD).
-PAID_IN_INR_PER_MTOK = 0.075 * 85.0
-PAID_OUT_INR_PER_MTOK = 0.30 * 85.0
+# Paid list price of gemini-3.5-flash-lite, USD per 1M tokens, at 93 INR/USD (23 Dec 2026).
+# The backup, 3.1, is cheaper (0.25 / 1.50), so this never understates the cost.
+PAID_IN_INR_PER_MTOK = 0.30 * 93.0
+PAID_OUT_INR_PER_MTOK = 2.50 * 93.0
 
 COST_NOTE = (
-    "Sample chats only. Estimate at WhatsApp utility (INR 0.145/msg) and paid Flash-Lite "
-    "list prices; pilot runs at INR 0 on free tiers."
+    "Sample chats only. Estimate at WhatsApp utility (INR 0.145/msg) and paid Gemini 3.5 "
+    "Flash-Lite list prices; pilot runs at INR 0 on free tiers."
 )
 
 

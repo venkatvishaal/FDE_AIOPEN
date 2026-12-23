@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections import Counter
 from typing import Any
 
 from app.clock import now_ist
@@ -20,6 +21,7 @@ class MemoryLLMCache:
     def __init__(self) -> None:
         self._store: dict[tuple[str, str], dict[str, Any]] = {}
         self.calls_today: int = 0
+        self._calls_by_model: Counter[str] = Counter()
         self.cache_hits: int = 0
         self.in_tokens: int = 0
         self.out_tokens: int = 0
@@ -33,15 +35,16 @@ class MemoryLLMCache:
     def set(self, p_hash: str, model: str, response: dict[str, Any]) -> None:
         self._store[(p_hash, model)] = dict(response)
 
-    def count_today(self) -> int:
-        return self.calls_today
+    def count_today(self, model: str | None = None) -> int:
+        """Calls made today, by one model or by all of them."""
+        return self.calls_today if model is None else self._calls_by_model[model]
 
     def record_usage(self, model: str, in_tokens: int, out_tokens: int, *, cached: bool) -> None:
-        _ = model
         self.in_tokens += in_tokens
         self.out_tokens += out_tokens
         if not cached:
             self.calls_today += 1
+            self._calls_by_model[model] += 1
 
 
 class PostgresLLMCache:
@@ -67,12 +70,16 @@ class PostgresLLMCache:
                     (p_hash, model, json.dumps(response, ensure_ascii=False), now_ist()),
                 )
 
-    def count_today(self) -> int:
+    def count_today(self, model: str | None = None) -> int:
+        """Calls made today, by one model or by all of them."""
         start_of_day = now_ist().replace(hour=0, minute=0, second=0, microsecond=0)
         with get_conn() as conn:
             row = conn.execute(
-                "SELECT count(*) AS cnt FROM llm_usage WHERE ts >= %s AND cached = false",
-                (start_of_day,),
+                """
+                SELECT count(*) AS cnt FROM llm_usage
+                WHERE ts >= %s AND cached = false AND model = COALESCE(%s::text, model)
+                """,
+                (start_of_day, model),
             ).fetchone()
             return int(row["cnt"]) if row else 0
 
