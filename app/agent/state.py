@@ -418,11 +418,11 @@ def handle_turn(
     ):
         intent = "confirm_yes"
 
-    # Call model ONLY when fast parser returns unclear or confidence < 0.7.
+    # Call model ONLY when fast parser is not sure (confidence < 0.7).
     llm_failed = False
     asked_again = False
     expects_address = conv.reason_code == "ADDRESS_ISSUE" or bool(conv.partial_address)
-    if intent == "unclear" or (parsed.confidence < 0.7 and intent != "confirm_yes"):
+    if parsed.confidence < 0.7 and intent != "confirm_yes":
         if llm_client is not None:
             # The firewall cannot recognise every address, so the model sees no message
             # while one is expected. We ask once more, then hand over to the desk.

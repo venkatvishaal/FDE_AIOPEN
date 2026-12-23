@@ -433,3 +433,20 @@ def test_yes_deliver_there_confirms_the_address() -> None:
     address = "New address: 12, Sunrise Towers, Hill Road, near Holy Family Hospital, 400050"
     conv = _chat(address, "Yes correct, please deliver there", reason_code="ADDRESS_ISSUE")
     assert [a["type"] for a in conv.actions_executed] == ["address_update"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Who is this?",
+        "hello, who are you?",
+        "aap kaun bol rahe ho?",
+        "आप कौन बोल रहे हैं?",
+        "நீங்கள் யார்?",
+    ],
+)
+def test_who_is_this_is_answered_without_the_model(text: str) -> None:
+    conv = _chat("tomorrow morning")
+    model = _model('{"intent":"needs_person","language":"en","confidence":0.9}')
+    handle_turn(conv, text, NOW, llm_client=model)
+    assert (conv.state, conv.decided_by_llm) == ("awaiting_confirm", 0)

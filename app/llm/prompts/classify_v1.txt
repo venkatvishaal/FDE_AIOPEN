@@ -20,6 +20,7 @@ Return ONLY one valid JSON object matching this exact schema (no markdown fences
 Rules:
 - Map profanity, insults, or hostile abuse (including "stop wasting my time") to "abusive".
 - Map a complaint about the courier or staff, or a wish to talk to a person, to "needs_person".
+- Map a question about who is writing ("who is this?") or whether it is genuine to "unclear", never "needs_person".
 - Map explicit stop / unsubscribe requests to "opt_out".
 - Map "I never ordered this" to "rto_not_ordered"; "don't want it / cancel / return" to "rto_not_wanted".
 - Map requests for discount, refund, cashback, or free delivery to "discount_or_refund".

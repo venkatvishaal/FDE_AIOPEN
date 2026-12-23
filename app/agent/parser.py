@@ -113,6 +113,16 @@ _COST_RE = re.compile(
     re.IGNORECASE,
 )
 
+# "Who is this?" as the whole message gets the standard question again, without a model call.
+_WHO_RE = re.compile(
+    r"^\W*(?:(?:hi|hello|hey|sorry|but|excuse\s+me)\W+)*(?:"
+    r"who\s+(?:is|are)\s+(?:this|you|it)|who's\s+this|who\s+is\s+(?:speaking|messaging)|"
+    r"(?:aap\s+|ye\s+|yeh\s+)?kaun(?:\s+(?:hai|hain|ho|bol\s+rah[ae]\s+(?:hai|hain|ho)))?(?:\s+aap)?|"
+    r"(?:आप\s+|यह\s+|ये\s+)?कौन(?:\s+(?:है|हैं|हो|बोल\s+रह[ेाी]\s+(?:है|हैं|हो)))?|"
+    r"(?:நீங்கள்\s+|நீங்க\s+|இது\s+)?யார்(?:\s+(?:நீங்கள்|நீங்க|இது|பேசுவது|பேசறது))?)\W*$",
+    re.IGNORECASE,
+)
+
 # A complaint, or a wish to talk to a person, is work for the desk.
 _NEEDS_PERSON_RE = re.compile(
     r"\b(?:complaints?|complain|supervisor|customer\s+(?:care|support|service)|shikayat|"
@@ -450,6 +460,8 @@ def parse(text: str, lang: str = "en") -> ParseResult:
     if is_confirm_yes(cleaned):
         return ParseResult(intent="confirm_yes", confidence=0.9)
 
+    if _WHO_RE.match(cleaned):
+        return ParseResult(intent="unclear", confidence=0.9)
     if _NEEDS_PERSON_RE.search(cleaned) and not _names_day_and_slot(cleaned):
         return ParseResult(intent="needs_person", confidence=0.95)
 
