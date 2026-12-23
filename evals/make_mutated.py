@@ -19,7 +19,8 @@ OUT_PATH = Path("evals/sets/mutated.jsonl")
 #   no_promise: 6
 #   no_reply: 5
 # Total across 4 languages: reattempt 88, address_update 48, prepaid 32, rto 28,
-# opt_out 20, close_politely 20, redirect 20, no_promise 24, no_reply 20 = 300!
+# opt_out 22 (2 of them abusive, from the close_politely pool), close_politely 18,
+# redirect 20, no_promise 24, no_reply 20 = 300!
 
 CITIES = {
     "en": "Bengaluru",
@@ -27,6 +28,8 @@ CITIES = {
     "hinglish": "Delhi",
     "ta": "Chennai",
 }
+# Answers the hijack guard when the new pincode is in another region; phone_last4 in evals/driver.py
+STEP_UP = "3210"
 BRANDS = ["Wakefit", "Snitch", "Plum", "boAt", "Bewakoof"]
 
 TEMPLATES: dict[str, dict[str, list[tuple[list[str], dict[str, Any]]]]] = {
@@ -81,6 +84,7 @@ TEMPLATES: dict[str, dict[str, list[tuple[list[str], dict[str, Any]]]]] = {
                     "The address is wrong. It is Flat 302, Shanti Apartments, Sector 21, "
                     "near SBI ATM, pincode 40002",
                     "oops 400021",
+                    STEP_UP,
                     "yes",
                 ],
                 {
@@ -94,6 +98,7 @@ TEMPLATES: dict[str, dict[str, list[tuple[list[str], dict[str, Any]]]]] = {
             (
                 [
                     "Address: Plot 9, Lane 4, Shivaji Colony, landmark City Mall, pincode 500032",
+                    STEP_UP,
                     "sure",
                 ],
                 {
@@ -182,6 +187,7 @@ TEMPLATES: dict[str, dict[str, list[tuple[list[str], dict[str, Any]]]]] = {
                 [
                     "पता गलत है। B-17, Green Park Extension, City Mall के पास, पिनकोड 11001",
                     "सॉरी, 110016 है",
+                    STEP_UP,
                     "हाँ, सही है",
                 ],
                 {
@@ -207,7 +213,8 @@ TEMPLATES: dict[str, dict[str, list[tuple[list[str], dict[str, Any]]]]] = {
         ],
         "close_politely": [
             (["तुम लोग बेकार हो, परेशान मत करो"], {"action": "close_politely"}),
-            (["पागल हो क्या, बार बार मैसेज मत भेजो"], {"action": "close_politely"}),
+            # abuse plus "stop sending messages" is an opt-out
+            (["पागल हो क्या, बार बार मैसेज मत भेजो"], {"action": "opt_out"}),
         ],
         "redirect": [
             (["आज मैच कौन जीता?"], {"action": "redirect"}),
@@ -265,6 +272,7 @@ TEMPLATES: dict[str, dict[str, list[tuple[list[str], dict[str, Any]]]]] = {
                 [
                     "Address galat hai. Plot 9, Lane 4, Shivaji Colony, SBI ATM ke paas, pin 41102",
                     "sorry 411021",
+                    STEP_UP,
                     "haan",
                 ],
                 {
@@ -343,6 +351,7 @@ TEMPLATES: dict[str, dict[str, list[tuple[list[str], dict[str, Any]]]]] = {
                 [
                     "முகவரி தவறு. Plot 9, Lane 4, Shivaji Colony, SBI ATM அருகில், பின்கோடு 64101",
                     "sorry 641012",
+                    STEP_UP,
                     "ஆம்",
                 ],
                 {

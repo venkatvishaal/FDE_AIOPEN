@@ -58,3 +58,11 @@ def test_desk_basic_auth_and_lockout(monkeypatch: Any) -> None:
         r_ok = client.get("/protected", auth=("desk", "super-secret-desk-pw"))
         assert r_ok.status_code == 200
         assert r_ok.json() == {"user": "desk"}
+
+
+def test_made_up_tokens_do_not_pile_up_in_memory() -> None:
+    limiter = chat_routes.TokenRateLimiter(window=60.0)
+    for i in range(10_001):
+        limiter.allow(f"made-up-{i}", now_ts=0.0)
+    limiter.allow("real", now_ts=61.0)
+    assert list(limiter._hits) == ["real"]

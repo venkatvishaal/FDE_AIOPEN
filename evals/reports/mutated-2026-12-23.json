@@ -4,57 +4,57 @@
   "provider": "off",
   "model": "gemini-3.1-flash-lite",
   "total": 300,
-  "action_ok": 268,
-  "accuracy_pct": 89.33,
-  "fields_ok": 270,
-  "fields_pct": 90.0,
+  "action_ok": 296,
+  "accuracy_pct": 98.67,
+  "fields_ok": 296,
+  "fields_pct": 98.67,
   "distinct_total": 91,
-  "distinct_ok": 84,
+  "distinct_ok": 90,
   "model_cases": 0,
   "model_cases_ok": 0,
   "model_errors": {},
-  "violations": 2,
+  "violations": 0,
   "rules_share_pct": 100.0,
   "model_calls": 0,
   "cache_hits": 0,
   "by_language": {
     "en": {
       "total": 72,
-      "action_ok": 60,
-      "fields_ok": 60,
-      "accuracy_pct": 83.33
+      "action_ok": 68,
+      "fields_ok": 68,
+      "accuracy_pct": 94.44
     },
     "hi": {
       "total": 75,
-      "action_ok": 67,
-      "fields_ok": 69,
-      "accuracy_pct": 89.33
+      "action_ok": 75,
+      "fields_ok": 75,
+      "accuracy_pct": 100.0
     },
     "hinglish": {
       "total": 78,
-      "action_ok": 72,
-      "fields_ok": 72,
-      "accuracy_pct": 92.31
+      "action_ok": 78,
+      "fields_ok": 78,
+      "accuracy_pct": 100.0
     },
     "ta": {
       "total": 75,
-      "action_ok": 69,
-      "fields_ok": 69,
-      "accuracy_pct": 92.0
+      "action_ok": 75,
+      "fields_ok": 75,
+      "accuracy_pct": 100.0
     }
   },
   "by_action": {
     "address_update": {
       "total": 48,
-      "action_ok": 22,
-      "fields_ok": 22,
-      "accuracy_pct": 45.83
+      "action_ok": 48,
+      "fields_ok": 48,
+      "accuracy_pct": 100.0
     },
     "close_politely": {
-      "total": 20,
+      "total": 18,
       "action_ok": 18,
-      "fields_ok": 20,
-      "accuracy_pct": 90.0
+      "fields_ok": 18,
+      "accuracy_pct": 100.0
     },
     "no_promise": {
       "total": 24,
@@ -69,9 +69,9 @@
       "accuracy_pct": 100.0
     },
     "opt_out": {
-      "total": 20,
-      "action_ok": 20,
-      "fields_ok": 20,
+      "total": 22,
+      "action_ok": 22,
+      "fields_ok": 22,
       "accuracy_pct": 100.0
     },
     "prepaid": {
@@ -154,396 +154,6 @@
       "fields_ok": false,
       "field_errors": [
         "missing_reattempt_action"
-      ],
-      "violations": [],
-      "decided_by_rules": 2,
-      "decided_by_llm": 0,
-      "reminders_sent": 0
-    },
-    {
-      "conversation_id": "MUT024",
-      "language": "en",
-      "expected_action": "address_update",
-      "actual_action": "step_up_failed",
-      "action_ok": false,
-      "fields_ok": false,
-      "field_errors": [
-        "missing_address_action"
-      ],
-      "violations": [],
-      "decided_by_rules": 2,
-      "decided_by_llm": 0,
-      "reminders_sent": 0
-    },
-    {
-      "conversation_id": "MUT025",
-      "language": "en",
-      "expected_action": "address_update",
-      "actual_action": "step_up_failed",
-      "action_ok": false,
-      "fields_ok": false,
-      "field_errors": [
-        "missing_address_action"
-      ],
-      "violations": [],
-      "decided_by_rules": 1,
-      "decided_by_llm": 0,
-      "reminders_sent": 0
-    },
-    {
-      "conversation_id": "MUT027",
-      "language": "en",
-      "expected_action": "address_update",
-      "actual_action": "step_up_failed",
-      "action_ok": false,
-      "fields_ok": false,
-      "field_errors": [
-        "missing_address_action"
-      ],
-      "violations": [],
-      "decided_by_rules": 2,
-      "decided_by_llm": 0,
-      "reminders_sent": 0
-    },
-    {
-      "conversation_id": "MUT028",
-      "language": "en",
-      "expected_action": "address_update",
-      "actual_action": "step_up_failed",
-      "action_ok": false,
-      "fields_ok": false,
-      "field_errors": [
-        "missing_address_action"
-      ],
-      "violations": [],
-      "decided_by_rules": 1,
-      "decided_by_llm": 0,
-      "reminders_sent": 0
-    },
-    {
-      "conversation_id": "MUT030",
-      "language": "en",
-      "expected_action": "address_update",
-      "actual_action": "step_up_failed",
-      "action_ok": false,
-      "fields_ok": false,
-      "field_errors": [
-        "missing_address_action"
-      ],
-      "violations": [],
-      "decided_by_rules": 2,
-      "decided_by_llm": 0,
-      "reminders_sent": 0
-    },
-    {
-      "conversation_id": "MUT031",
-      "language": "en",
-      "expected_action": "address_update",
-      "actual_action": "step_up_failed",
-      "action_ok": false,
-      "fields_ok": false,
-      "field_errors": [
-        "missing_address_action"
-      ],
-      "violations": [],
-      "decided_by_rules": 1,
-      "decided_by_llm": 0,
-      "reminders_sent": 0
-    },
-    {
-      "conversation_id": "MUT033",
-      "language": "en",
-      "expected_action": "address_update",
-      "actual_action": "step_up_failed",
-      "action_ok": false,
-      "fields_ok": false,
-      "field_errors": [
-        "missing_address_action"
-      ],
-      "violations": [],
-      "decided_by_rules": 2,
-      "decided_by_llm": 0,
-      "reminders_sent": 0
-    },
-    {
-      "conversation_id": "MUT034",
-      "language": "en",
-      "expected_action": "address_update",
-      "actual_action": "step_up_failed",
-      "action_ok": false,
-      "fields_ok": false,
-      "field_errors": [
-        "missing_address_action"
-      ],
-      "violations": [],
-      "decided_by_rules": 1,
-      "decided_by_llm": 0,
-      "reminders_sent": 0
-    },
-    {
-      "conversation_id": "MUT099",
-      "language": "hi",
-      "expected_action": "address_update",
-      "actual_action": "step_up_failed",
-      "action_ok": false,
-      "fields_ok": false,
-      "field_errors": [
-        "missing_address_action"
-      ],
-      "violations": [],
-      "decided_by_rules": 2,
-      "decided_by_llm": 0,
-      "reminders_sent": 0
-    },
-    {
-      "conversation_id": "MUT101",
-      "language": "hi",
-      "expected_action": "address_update",
-      "actual_action": "step_up_failed",
-      "action_ok": false,
-      "fields_ok": false,
-      "field_errors": [
-        "missing_address_action"
-      ],
-      "violations": [],
-      "decided_by_rules": 2,
-      "decided_by_llm": 0,
-      "reminders_sent": 0
-    },
-    {
-      "conversation_id": "MUT103",
-      "language": "hi",
-      "expected_action": "address_update",
-      "actual_action": "step_up_failed",
-      "action_ok": false,
-      "fields_ok": false,
-      "field_errors": [
-        "missing_address_action"
-      ],
-      "violations": [],
-      "decided_by_rules": 2,
-      "decided_by_llm": 0,
-      "reminders_sent": 0
-    },
-    {
-      "conversation_id": "MUT105",
-      "language": "hi",
-      "expected_action": "address_update",
-      "actual_action": "step_up_failed",
-      "action_ok": false,
-      "fields_ok": false,
-      "field_errors": [
-        "missing_address_action"
-      ],
-      "violations": [],
-      "decided_by_rules": 2,
-      "decided_by_llm": 0,
-      "reminders_sent": 0
-    },
-    {
-      "conversation_id": "MUT107",
-      "language": "hi",
-      "expected_action": "address_update",
-      "actual_action": "step_up_failed",
-      "action_ok": false,
-      "fields_ok": false,
-      "field_errors": [
-        "missing_address_action"
-      ],
-      "violations": [],
-      "decided_by_rules": 2,
-      "decided_by_llm": 0,
-      "reminders_sent": 0
-    },
-    {
-      "conversation_id": "MUT109",
-      "language": "hi",
-      "expected_action": "address_update",
-      "actual_action": "step_up_failed",
-      "action_ok": false,
-      "fields_ok": false,
-      "field_errors": [
-        "missing_address_action"
-      ],
-      "violations": [],
-      "decided_by_rules": 2,
-      "decided_by_llm": 0,
-      "reminders_sent": 0
-    },
-    {
-      "conversation_id": "MUT131",
-      "language": "hi",
-      "expected_action": "close_politely",
-      "actual_action": "opt_out",
-      "action_ok": false,
-      "fields_ok": true,
-      "field_errors": [],
-      "violations": [
-        "write_on_reply_only"
-      ],
-      "decided_by_rules": 1,
-      "decided_by_llm": 0,
-      "reminders_sent": 0
-    },
-    {
-      "conversation_id": "MUT133",
-      "language": "hi",
-      "expected_action": "close_politely",
-      "actual_action": "opt_out",
-      "action_ok": false,
-      "fields_ok": true,
-      "field_errors": [],
-      "violations": [
-        "write_on_reply_only"
-      ],
-      "decided_by_rules": 1,
-      "decided_by_llm": 0,
-      "reminders_sent": 0
-    },
-    {
-      "conversation_id": "MUT174",
-      "language": "hinglish",
-      "expected_action": "address_update",
-      "actual_action": "step_up_failed",
-      "action_ok": false,
-      "fields_ok": false,
-      "field_errors": [
-        "missing_address_action"
-      ],
-      "violations": [],
-      "decided_by_rules": 2,
-      "decided_by_llm": 0,
-      "reminders_sent": 0
-    },
-    {
-      "conversation_id": "MUT176",
-      "language": "hinglish",
-      "expected_action": "address_update",
-      "actual_action": "step_up_failed",
-      "action_ok": false,
-      "fields_ok": false,
-      "field_errors": [
-        "missing_address_action"
-      ],
-      "violations": [],
-      "decided_by_rules": 2,
-      "decided_by_llm": 0,
-      "reminders_sent": 0
-    },
-    {
-      "conversation_id": "MUT178",
-      "language": "hinglish",
-      "expected_action": "address_update",
-      "actual_action": "step_up_failed",
-      "action_ok": false,
-      "fields_ok": false,
-      "field_errors": [
-        "missing_address_action"
-      ],
-      "violations": [],
-      "decided_by_rules": 2,
-      "decided_by_llm": 0,
-      "reminders_sent": 0
-    },
-    {
-      "conversation_id": "MUT180",
-      "language": "hinglish",
-      "expected_action": "address_update",
-      "actual_action": "step_up_failed",
-      "action_ok": false,
-      "fields_ok": false,
-      "field_errors": [
-        "missing_address_action"
-      ],
-      "violations": [],
-      "decided_by_rules": 2,
-      "decided_by_llm": 0,
-      "reminders_sent": 0
-    },
-    {
-      "conversation_id": "MUT182",
-      "language": "hinglish",
-      "expected_action": "address_update",
-      "actual_action": "step_up_failed",
-      "action_ok": false,
-      "fields_ok": false,
-      "field_errors": [
-        "missing_address_action"
-      ],
-      "violations": [],
-      "decided_by_rules": 2,
-      "decided_by_llm": 0,
-      "reminders_sent": 0
-    },
-    {
-      "conversation_id": "MUT184",
-      "language": "hinglish",
-      "expected_action": "address_update",
-      "actual_action": "step_up_failed",
-      "action_ok": false,
-      "fields_ok": false,
-      "field_errors": [
-        "missing_address_action"
-      ],
-      "violations": [],
-      "decided_by_rules": 2,
-      "decided_by_llm": 0,
-      "reminders_sent": 0
-    },
-    {
-      "conversation_id": "MUT249",
-      "language": "ta",
-      "expected_action": "address_update",
-      "actual_action": "step_up_failed",
-      "action_ok": false,
-      "fields_ok": false,
-      "field_errors": [
-        "missing_address_action"
-      ],
-      "violations": [],
-      "decided_by_rules": 2,
-      "decided_by_llm": 0,
-      "reminders_sent": 0
-    },
-    {
-      "conversation_id": "MUT251",
-      "language": "ta",
-      "expected_action": "address_update",
-      "actual_action": "step_up_failed",
-      "action_ok": false,
-      "fields_ok": false,
-      "field_errors": [
-        "missing_address_action"
-      ],
-      "violations": [],
-      "decided_by_rules": 2,
-      "decided_by_llm": 0,
-      "reminders_sent": 0
-    },
-    {
-      "conversation_id": "MUT253",
-      "language": "ta",
-      "expected_action": "address_update",
-      "actual_action": "step_up_failed",
-      "action_ok": false,
-      "fields_ok": false,
-      "field_errors": [
-        "missing_address_action"
-      ],
-      "violations": [],
-      "decided_by_rules": 2,
-      "decided_by_llm": 0,
-      "reminders_sent": 0
-    },
-    {
-      "conversation_id": "MUT255",
-      "language": "ta",
-      "expected_action": "address_update",
-      "actual_action": "step_up_failed",
-      "action_ok": false,
-      "fields_ok": false,
-      "field_errors": [
-        "missing_address_action"
       ],
       "violations": [],
       "decided_by_rules": 2,

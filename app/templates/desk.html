@@ -1,10 +1,11 @@
 {% extends "base.html" %}
 {% block title %}Dellivery NDR desk{% endblock %}
 {% block body %}
+<a class="skip-link" href="#detail-pane">Skip to conversation</a>
 <div class="desk-shell">
   <header class="topbar">
     <div class="topbar-title">
-      <a href="/" style="color:var(--ink);">Dellivery NDR desk</a>
+      <h1><a href="/" style="color:var(--ink);">Dellivery NDR desk</a></h1>
       {% if has_sample %}<span class="badge">Sample</span>{% endif %}
     </div>
     <div class="kpi-bar" id="kpi-bar" aria-label="Desk metrics">
@@ -31,9 +32,9 @@
   <div class="desk-grid">
     <aside class="desk-list-pane" aria-label="Conversations">
       <nav class="filter-tabs" aria-label="Conversation status filters">
-        <a class="filter-tab {% if status == 'open' %}active{% endif %}" href="/desk?{{ dict(filters, status='open') | urlencode }}">Open</a>
-        <a class="filter-tab {% if status == 'desk' %}active{% endif %}" href="/desk?{{ dict(filters, status='desk') | urlencode }}">Desk</a>
-        <a class="filter-tab {% if status == 'resolved' %}active{% endif %}" href="/desk?{{ dict(filters, status='resolved') | urlencode }}">Done</a>
+        <a class="filter-tab {% if status == 'open' %}active{% endif %}"{% if status == 'open' %} aria-current="page"{% endif %} href="/desk?{{ dict(filters, status='open') | urlencode }}">Open</a>
+        <a class="filter-tab {% if status == 'desk' %}active{% endif %}"{% if status == 'desk' %} aria-current="page"{% endif %} href="/desk?{{ dict(filters, status='desk') | urlencode }}">Desk</a>
+        <a class="filter-tab {% if status == 'resolved' %}active{% endif %}"{% if status == 'resolved' %} aria-current="page"{% endif %} href="/desk?{{ dict(filters, status='resolved') | urlencode }}">Done</a>
       </nav>
       <form class="desk-search" action="/desk" method="get" role="search">
         <input type="hidden" name="status" value="{{ status }}">
@@ -83,7 +84,7 @@
             <strong>{{ c.brand }}</strong>
             <span class="meta">{{ c.language | upper }} &middot; Attempt {{ c.attempt_no }}</span>
           </div>
-          <div class="meta">AWB &hellip;{{ (c.awb or "")[-4:] }} &middot; {{ c.reason_code }} {% if c.is_sample %}&middot; Sample{% endif %}</div>
+          <div class="meta">AWB &hellip;{{ (c.awb or "")[-4:] }} &middot; {{ filter_options.reason.get(c.reason_code, c.reason_code) }} {% if c.is_sample %}&middot; Sample{% endif %}</div>
           <div class="conv-snippet">{{ c.last_text or "No messages yet" }}</div>
           <div class="strip-wrap">
             <div class="strip-track" aria-hidden="true">
@@ -104,13 +105,13 @@
       </div>
     </aside>
 
-    <section id="detail-pane" class="desk-detail-pane" aria-label="Conversation detail">
+    <main id="detail-pane" class="desk-detail-pane" aria-label="Conversation detail" tabindex="-1">
       {% if selected %}
         {% with conv=selected %}{% include "desk_conversation.html" %}{% endwith %}
       {% else %}
         <p class="muted">Select a conversation to view details, takeover lock, and audit history.</p>
       {% endif %}
-    </section>
+    </main>
   </div>
 </div>
 <script>
@@ -120,8 +121,66 @@
     (row) => row.classList.toggle("selected", row.id === openRow));
   document.addEventListener("click", (event) => {
     const row = event.target.closest(".conv-row");
-    if (row) { openRow = row.id; markOpenRow(); }
+    if (row) { openRow = row.id; markOpenRow(); showDetail(true); }
   });
+  // Narrow screens show the list or the chat, never both (app.css).
+  const pane = document.getElementById("detail-pane");
+  function showDetail(open) {
+    document.querySelector(".desk-grid").classList.toggle("show-detail", open);
+    if (!matchMedia("(max-width: 900px)").matches) return;
+    const target = open ? pane : document.getElementById(openRow);
+    target?.focus();
+    target?.scrollIntoView({ block: open ? "start" : "center" });
+  }
+
+  function showDeskMsg(text, isErr) {
+    const el = document.getElementById("desk-feedback");
+    if (!el) return;
+    const box = document.createElement("div");  // htmx resets the class of el itself
+    box.className = isErr ? "alert-error" : "alert-ok";
+    box.textContent = text;
+    el.replaceChildren(box);
+    el.scrollIntoView({ block: "nearest" });
+  }
+  // One path for every desk write: say it is going, send it, reload the chat, say how it went.
+  async function deskPost(id, path, body, done) {
+    const isOpen = () => document.getElementById("conv-detail")?.dataset.convId === id;
+    const buttons = [...pane.querySelectorAll("button")];
+    buttons.forEach((b) => { b.disabled = true; });
+    showDeskMsg("Sending\u2026", false);
+    try {
+      const r = await fetch(`/desk/api/conversations/${id}/${path}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: body && JSON.stringify(body),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!isOpen()) return;
+      if (!r.ok) {
+        showDeskMsg(typeof d.detail === "string" ? d.detail : "Not sent. Check the details and try again.", true);
+        return;
+      }
+      const draft = path === "messages" ? "" : document.getElementById("desk-msg-input").value;
+      await htmx.ajax("GET", `/desk/partials/conversation/${id}`, "#detail-pane");
+      if (!isOpen()) return;
+      document.getElementById("desk-msg-input").value = draft;
+      showDeskMsg(done(d), false);
+    } catch (err) {
+      if (isOpen()) showDeskMsg("No answer from the server. Reload the page before trying again.", true);
+    } finally {
+      buttons.forEach((b) => { b.disabled = false; });
+    }
+  }
+  const deskTakeover = (id) => deskPost(id, "takeover", null,
+    () => "You are handling this chat. The bot will not reply until you release it.");
+  const deskRelease = (id) => deskPost(id, "release", null, () => "The bot is handling this chat again.");
+  const deskAction = (id, action) => deskPost(id, "actions", { action },
+    (d) => `Queued intent ${d.intent_id.slice(0, 8)} (${d.status}).`);
+  function deskSendMsg(event, id) {
+    event.preventDefault();
+    const text = document.getElementById("desk-msg-input").value.trim();
+    if (text) deskPost(id, "messages", { text }, () => "Reply sent.");
+  }
   document.addEventListener("htmx:afterSettle", markOpenRow);
 </script>
 {% endblock %}

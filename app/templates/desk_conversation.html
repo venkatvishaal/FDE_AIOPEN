@@ -1,6 +1,6 @@
 {% set locked = conv.lock_until and conv.lock_until > now %}
 <div id="conv-detail" data-conv-id="{{ conv.id }}">
-  <a href="/desk" class="back-link-mobile">Back to list</a>
+  <a href="/desk" class="back-link-mobile" onclick="event.preventDefault(); showDetail(false)">Back to list</a>
 
   <div class="detail-header">
     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -16,7 +16,7 @@
     <div class="detail-meta">
       <span>{{ conv.item_name or "Parcel" }}</span>
       <span class="tabular">COD Rs {{ conv.cod_amount }}</span>
-      <span class="tabular">AWB ...{{ conv.awb_last4 }}</span>
+      <span class="tabular">AWB &hellip;{{ conv.awb_last4 }}</span>
       <span>Attempt {{ conv.attempt_no }}</span>
       <span>{{ conv.city }} ({{ conv.pincode }})</span>
       <span>{{ conv.language | upper }}</span>
@@ -30,7 +30,7 @@
     </div>
   </div>
 
-  <div id="desk-feedback"></div>
+  <div id="desk-feedback" role="status"></div>
 
   <div class="thread" aria-label="Conversation messages">
     {% for m in conv.messages %}
@@ -52,8 +52,8 @@
     <span class="meta">Desk actions go through the same policy gate and HMAC signer.</span>
   </div>
 
-  <form onsubmit="return deskSendMsg(event, '{{ conv.id }}')" class="composer-form" style="margin-top:12px;">
-    <input id="desk-msg-input" class="desk-input" type="text" placeholder="Reply as desk (promise words blocked by policy)">
+  <form onsubmit="deskSendMsg(event, '{{ conv.id }}')" class="composer-form" style="margin-top:12px;">
+    <input id="desk-msg-input" class="desk-input" type="text" name="text" maxlength="1000" autocomplete="off" aria-label="Reply as desk" placeholder="Reply as desk (promise words blocked by policy)">
     <button type="submit" class="btn">Send reply</button>
   </form>
 
@@ -61,8 +61,8 @@
     <h3>Write actions (requires takeover lock)</h3>
     <div style="display:flex; flex-wrap:wrap; gap:8px;">
       <button type="button" class="btn btn-outline" onclick="deskAction('{{ conv.id }}', {type:'prepaid'})">Switch to prepaid</button>
-      <button type="button" class="btn btn-outline" onclick="deskAction('{{ conv.id }}', {type:'rto', reason:'not_wanted'})">Mark RTO</button>
-      <button type="button" class="btn btn-outline" onclick="deskAction('{{ conv.id }}', {type:'opt_out'})">Opt out</button>
+      <button type="button" class="btn btn-outline" onclick="confirm('Return this parcel to the brand? This cannot be undone.') && deskAction('{{ conv.id }}', {type:'rto', reason:'not_wanted'})">Mark RTO</button>
+      <button type="button" class="btn btn-outline" onclick="confirm('Stop all messages to this customer? This cannot be undone here.') && deskAction('{{ conv.id }}', {type:'opt_out'})">Opt out</button>
     </div>
     <form class="composer-form" style="margin-top:12px; flex-wrap:wrap;"
           onsubmit="event.preventDefault(); deskAction('{{ conv.id }}', {type:'reattempt', ...Object.fromEntries(new FormData(this))})">
@@ -119,64 +119,3 @@
     {% endif %}
   </div>
 </div>
-
-<script>
-  function showDeskMsg(html, isErr) {
-    const el = document.getElementById("desk-feedback");
-    if (!el) return;
-    el.innerHTML = `<div class="${isErr ? 'alert-error' : 'alert-ok'}">${html}</div>`;
-  }
-  async function deskTakeover(id) {
-    const r = await fetch(`/desk/api/conversations/${id}/takeover`, { method: "POST" });
-    if (r.ok) {
-      showDeskMsg("You are handling this chat. The bot will not reply until you release it.", false);
-      htmx.ajax("GET", `/desk/partials/conversation/${id}`, "#detail-pane");
-    } else {
-      const d = await r.json().catch(() => ({}));
-      showDeskMsg(d.detail || "Someone else is handling this chat.", true);
-    }
-  }
-  async function deskRelease(id) {
-    const r = await fetch(`/desk/api/conversations/${id}/release`, { method: "POST" });
-    if (r.ok) {
-      htmx.ajax("GET", `/desk/partials/conversation/${id}`, "#detail-pane");
-    } else {
-      const d = await r.json().catch(() => ({}));
-      showDeskMsg(d.detail || "Could not release lock.", true);
-    }
-  }
-  async function deskSendMsg(e, id) {
-    e.preventDefault();
-    const inp = document.getElementById("desk-msg-input");
-    const text = inp.value.trim();
-    if (!text) return false;
-    const r = await fetch(`/desk/api/conversations/${id}/messages`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text }),
-    });
-    if (r.ok) {
-      inp.value = "";
-      htmx.ajax("GET", `/desk/partials/conversation/${id}`, "#detail-pane");
-    } else {
-      const d = await r.json().catch(() => ({}));
-      showDeskMsg(d.detail || "Message blocked.", true);
-    }
-    return false;
-  }
-  async function deskAction(id, action) {
-    const r = await fetch(`/desk/api/conversations/${id}/actions`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action }),
-    });
-    if (r.ok) {
-      const d = await r.json();
-      showDeskMsg(`Queued intent ${d.intent_id.slice(0, 8)} (${d.status}).`, false);
-      htmx.ajax("GET", `/desk/partials/conversation/${id}`, "#detail-pane");
-    } else {
-      const d = await r.json().catch(() => ({}));
-      showDeskMsg(d.detail || "Action blocked by policy gate.", true);
-    }
-  }
-</script>

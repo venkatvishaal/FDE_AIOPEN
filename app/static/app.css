@@ -11,6 +11,7 @@
 }
 
 * { box-sizing: border-box; }
+button, select, input { font-family: inherit; }
 
 html, body {
   margin: 0;
@@ -65,10 +66,12 @@ h3 { font-size: 16px; line-height: 24px; font-weight: 600; margin: 0 0 8px; }
   display: flex;
   align-items: center;
   gap: 12px;
-  font-size: 20px;
-  line-height: 28px;
-  font-weight: 600;
 }
+
+.topbar-title h1 { margin: 0; font-size: 20px; line-height: 28px; }
+
+.skip-link { position: absolute; left: -9999px; }
+.skip-link:focus { left: 16px; top: 8px; padding: 8px 16px; background: var(--paper); z-index: 1; }
 
 .kpi-bar {
   display: flex;
@@ -131,6 +134,7 @@ h3 { font-size: 16px; line-height: 24px; font-weight: 600; margin: 0 0 8px; }
   cursor: pointer;
 }
 
+.btn:active:not(:disabled), .chip:active { transform: scale(0.97); }
 .btn:hover { opacity: 0.92; text-decoration: none; }
 .btn:disabled { opacity: 0.6; cursor: not-allowed; }
 
@@ -374,7 +378,7 @@ h3 { font-size: 16px; line-height: 24px; font-weight: 600; margin: 0 0 8px; }
 .chat-page {
   max-width: 680px;
   margin: 0 auto;
-  padding: 12px 16px 120px;
+  padding: 12px 16px 180px;
 }
 
 .verify-grid {
@@ -414,8 +418,8 @@ h3 { font-size: 16px; line-height: 24px; font-weight: 600; margin: 0 0 8px; }
   color: var(--ink);
   border: 1px solid var(--rule);
   border-radius: 4px;
-  padding: 4px 10px;
-  font-size: 12px;
+  padding: 8px 12px;
+  font: inherit;
   cursor: pointer;
 }
 
@@ -435,9 +439,14 @@ h3 { font-size: 16px; line-height: 24px; font-weight: 600; margin: 0 0 8px; }
   font-family: inherit;
 }
 
+/* Under 16 px, iOS zooms the page when the field is tapped. */
+.composer-inner input { font-size: 16px; min-width: 0; }
+
+button.alert-error { font: inherit; text-align: left; cursor: pointer; }
+
 .back-link-mobile { display: none; margin-bottom: 12px; }
 
-/* Responsive: 820 px stacks list and detail */
+/* Responsive: up to 900 px, show the list or the open chat, not both */
 @media (max-width: 900px) {
   .desk-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -446,6 +455,8 @@ h3 { font-size: 16px; line-height: 24px; font-weight: 600; margin: 0 0 8px; }
     border-right: none;
     border-bottom: 1px solid var(--rule);
   }
+  .desk-grid.show-detail .desk-list-pane,
+  .desk-grid:not(.show-detail) .desk-detail-pane { display: none; }
   .back-link-mobile { display: inline-block; }
 }
 

@@ -45,5 +45,8 @@
   "still_sending": "Your last request is still being sent to the courier. If you want to change it, please write again in a minute.",
   "tone_warm": "We are happy to help.",
   "request_queued": "Sending your request to the courier now. We will confirm here as soon as it is recorded.",
-  "ask_pincode_missing": "Please also share the 6-digit pincode for this address."
+  "ask_pincode_missing": "Please also share the 6-digit pincode for this address.",
+  "quick_replies": "tomorrow morning | tomorrow evening | day after tomorrow morning | yes",
+  "reply_hint": "Type your reply, or STOP",
+  "send_failed": "Message not sent. Tap to retry."
 }

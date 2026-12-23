@@ -63,6 +63,7 @@ class AgentState:
     partial_slot: dict[str, str] = field(default_factory=dict)  # last "date" and "slot" named
     awaiting_step_up: bool = False
     step_up_passed: bool = False
+    step_up_asked_again: bool = False  # one repeat of the step-up question per chat
     in_flight: bool = False  # the outbox has not confirmed the last action yet
     asked_again: bool = False  # the last reply was not understood and we asked once more
     address_changes: int = 0
@@ -358,6 +359,19 @@ def handle_turn(
 
     # If waiting for cross-region address step-up answer, verify before anything else.
     if conv.awaiting_step_up and conv.partial_address:
+        # "yes" or "why?" is not a guess, so ask once more. Wrong digits get no second guess.
+        if (
+            conv.phone_last4
+            and not conv.step_up_asked_again
+            and parsed.intent not in {"needs_person", "abusive"}
+            and not any(ch.isdecimal() for ch in text)
+        ):
+            conv.step_up_asked_again = True
+            reply = render_safe(
+                conv.language, "step_up_verify", pincode=conv.partial_address["pincode"], **fmt
+            )
+            conv.bot_messages.append(reply)
+            return [reply]
         conv.awaiting_step_up = False
         decision = decide(
             {

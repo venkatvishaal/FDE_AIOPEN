@@ -18,6 +18,7 @@ from app.agent.parser import parse
 from app.agent.replies import first_message
 from app.agent.state import AgentState, handle_turn
 from app.chat.channel import (
+    load_messages,
     record_customer_message,
     render_message,
     send_bot_message,
@@ -63,6 +64,9 @@ class TokenRateLimiter:
         ts = time.monotonic() if now_ts is None else now_ts
         cutoff = ts - self.window
         with self._lock:
+            if len(self._hits) > 10_000:  # made-up tokens must not fill the memory
+                for old in [k for k, hits in self._hits.items() if hits[-1] < cutoff]:
+                    del self._hits[old]
             q = self._hits[token]
             while q and q[0] < cutoff:
                 q.popleft()
@@ -182,6 +186,7 @@ def _load_agent(conv: dict[str, Any], history: list[dict[str, Any]]) -> AgentSta
         partial_slot=dict(saved.get("partial_slot") or {}),
         awaiting_step_up=bool(saved.get("awaiting_step_up")),
         step_up_passed=bool(saved.get("step_up_passed")),
+        step_up_asked_again=bool(saved.get("step_up_asked_again")),
         in_flight=bool(saved.get("in_flight")) and conv["state"] == "awaiting_confirm",
         asked_again=bool(saved.get("asked_again")),
         decided_by_llm=int(saved.get("model_turns") or 0),
@@ -223,6 +228,7 @@ def chat_page(request: Request, token: str) -> HTMLResponse:
         context={
             "conv": conv,
             "messages": messages,
+            "ui": load_messages(conv["language"]),
         },
     )
 
@@ -321,6 +327,7 @@ def post_customer_message(token: str, body: MessageIn) -> MessagesResponse:
                 "partial_slot": agent.partial_slot,
                 "awaiting_step_up": agent.awaiting_step_up,
                 "step_up_passed": agent.step_up_passed,
+                "step_up_asked_again": agent.step_up_asked_again,
                 "asked_again": agent.asked_again,
                 "in_flight": in_flight,
                 "model_turns": agent.decided_by_llm,

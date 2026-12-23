@@ -45,5 +45,8 @@
   "still_sending": "Aapka pichhla request abhi courier ko bheja ja raha hai. Badalna ho toh ek minute baad phir se likhein.",
   "tone_warm": "Aapki madad karke humein khushi hogi.",
   "request_queued": "Aapka request abhi courier ko bheja ja raha hai. Darj hote hi hum yahin confirm karenge.",
-  "ask_pincode_missing": "Kripya is address ka 6-digit pincode bhi bhejein."
+  "ask_pincode_missing": "Kripya is address ka 6-digit pincode bhi bhejein.",
+  "quick_replies": "kal subah | kal shaam | parso subah | haan",
+  "reply_hint": "Apna reply likhein, ya STOP",
+  "send_failed": "Message nahi gaya. Dobara bhejne ke liye tap karein."
 }

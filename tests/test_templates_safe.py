@@ -4,7 +4,9 @@ import json
 import re
 from pathlib import Path
 
+from app.agent.parser import parse
 from app.agent.replies import is_allowed_payment_url
+from app.chat.channel import load_messages
 from app.policy.promises import find_promise
 
 MESSAGES_DIR = Path("app/templates/messages")
@@ -44,3 +46,15 @@ def test_allowed_payment_domains_check() -> None:
     assert not is_allowed_payment_url("http://pay.dellivery.in/abc", allowed_domains=allowed)
     assert not is_allowed_payment_url("https://evil-phish.example/pay", allowed_domains=allowed)
     assert not is_allowed_payment_url("https://pay.dellivery.in/abc", allowed_domains="")
+
+
+def test_quick_replies_are_understood_in_every_language() -> None:
+    for lang in ("en", "hi", "hinglish", "ta"):
+        replies = load_messages(lang)["quick_replies"].split(" | ")
+        read = [parse(reply, lang) for reply in replies]
+        assert [(r.intent, r.day_offset, r.slot) for r in read] == [
+            ("reattempt", 1, "morning"),
+            ("reattempt", 1, "evening"),
+            ("reattempt", 2, "morning"),
+            ("confirm_yes", None, None),
+        ], lang

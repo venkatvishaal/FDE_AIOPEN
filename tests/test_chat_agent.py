@@ -159,6 +159,29 @@ def test_failed_step_up_goes_to_desk_and_bot_goes_quiet(chat: Chat) -> None:
     assert chat.writes == []
 
 
+def test_step_up_is_asked_once_more_when_the_reply_has_no_digits(chat: Chat) -> None:
+    question = chat.say(ADDRESS + "110001")
+    assert chat.say("yes") == question
+    assert (chat.conv["state"], chat.writes) == ("awaiting_reply", [])
+    chat.say("1521")
+    chat.say("yes")
+    assert chat.writes[0]["pincode"] == "110001"
+
+
+@pytest.mark.parametrize(
+    "replies",
+    [["yes", "why?"], ["yes", "9999"], ["9999"], ["let me talk to a person"], ["you idiots"]],
+)
+def test_step_up_never_gives_a_second_guess(chat: Chat, replies: list[str]) -> None:
+    chat.say(ADDRESS + "110001")
+    for reply in replies:
+        assert chat.conv["state"] != "desk"
+        chat.say(reply)
+    assert (chat.conv["state"], chat.conv["outcome"]) == ("desk", "step_up_failed")
+    chat.say("1521")
+    assert chat.writes == []
+
+
 @pytest.mark.parametrize("text", ["STOP", "please stop", "useless people, don't message me"])
 @pytest.mark.parametrize("before", ["fresh", "step_up", "in_flight", "resolved", "closed", "desk"])
 def test_stop_wins_in_every_state(chat: Chat, before: str, text: str) -> None:
