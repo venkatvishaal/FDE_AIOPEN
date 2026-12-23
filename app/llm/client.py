@@ -32,6 +32,7 @@ class ModelIntent(BaseModel):
         "abusive",
         "off_topic",
         "discount_or_refund",
+        "needs_person",
         "confirm_yes",
         "confirm_no",
         "unclear",

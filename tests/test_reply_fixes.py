@@ -42,6 +42,12 @@ def _chat(*turns: str, now: datetime = NOW, **kwargs: str) -> AgentState:
         "Yes that's perfect, thanks",
         "yes please book",
         "yep go for it",
+        "yep that's the one",
+        "ஆமா ஓகே",
+        "haan pakka",
+        "ஆமாங்க",
+        "சரிங்க",
+        "yes, works for me",
         "ஆமாம், நான் வீட்டில் இருப்பேன்",
         "haan main ghar pe rahunga",
         "yes, I will be home",
@@ -193,6 +199,7 @@ def _model(reply: str | None) -> LLMClient:
     [
         ("COD_NOT_READY", "can I pay by UPI?", "yes send the link", "prepaid"),
         ("CUSTOMER_REFUSED", "I never ordered this", "yes return it", "rto"),
+        ("CUSTOMER_REFUSED", "please cancel it", "yes go ahead and cancel it", "rto"),
     ],
 )
 def test_a_yes_that_repeats_the_offer_confirms(
@@ -299,3 +306,130 @@ def test_cash_ready_later_offers_that_slot(text: str) -> None:
 def test_no_cash_without_a_day_still_offers_online_payment() -> None:
     pending = _chat("no cash with me", reason_code="COD_NOT_READY").pending_action
     assert pending is not None and pending["type"] == "prepaid"
+
+
+@pytest.mark.parametrize(
+    ("text", "day"),
+    [
+        ("I am out of town till Friday, deliver Saturday evening", "2026-12-26"),
+        ("Friday tak bahar hu, Saturday shaam ko aana", "2026-12-26"),
+        ("शुक्रवार तक बाहर हूँ, शनिवार शाम को आइए", "2026-12-26"),
+        ("வெள்ளி வரை ஊரில் இல்லை, சனி மாலை வாருங்கள்", "2026-12-26"),
+        ("I was out today, come Friday evening", "2026-12-25"),
+    ],
+)
+def test_the_day_the_customer_is_away_is_not_booked(text: str, day: str) -> None:
+    wednesday = datetime(2026, 12, 23, 11, 0, tzinfo=IST)
+    pending = _chat(text, now=wednesday).pending_action
+    assert pending == {"type": "reattempt", "date": day, "slot": "evening"}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "I am away Tuesday, come Wednesday evening",
+        "Tuesday or Wednesday evening",
+        "at work in the morning, come tomorrow evening",
+    ],
+)
+def test_two_days_or_two_slots_are_not_guessed_by_the_rules(text: str) -> None:
+    assert _chat("tomorrow", text).pending_action is None
+
+
+def test_the_model_picks_between_two_days() -> None:
+    conv = _chat()
+    model = _model('{"intent":"reattempt","weekday":"wed","language":"en","confidence":0.9}')
+    handle_turn(conv, "I am away Tuesday, come Wednesday evening", NOW, llm_client=model)
+    assert conv.pending_action == {"type": "reattempt", "date": "2026-12-23", "slot": "evening"}
+
+
+@pytest.mark.parametrize(
+    ("text", "slot"),
+    [
+        ("tomorrow post 5 works", "evening"),
+        ("tomorrow after 6pm", "evening"),
+        ("tomorrow between 2 and 4 pm", "afternoon"),
+        ("tomorrow 10 am", "morning"),
+        ("kal 6 baje", "evening"),
+        ("कल 7 बजे", "evening"),
+        ("நாளை 5 மணி", "evening"),
+        ("tomorrow before 5 pm", None),
+        ("tomorrow 9 pm", None),
+        ("tomorrow, after 2 days of waiting", None),
+    ],
+)
+def test_clock_times_give_the_slot(text: str, slot: str | None) -> None:
+    pending = _chat(text).pending_action
+    assert (pending or {}).get("slot") == slot
+
+
+@pytest.mark.parametrize(
+    ("text", "intent", "books"),
+    [
+        ("Yes. Also ask the driver to ring the bell", "reattempt", True),
+        ("Yes, tell them to ring the bell", "confirm_yes", True),
+        ("Yes. Deliver it to my office", "address_update", False),
+        ("Yes. Leave it with the guard", "unclear", False),
+        ("Yes. Please tell him to call when he reaches the gate", "reattempt", True),
+        ("Yes. When I am back from work", "reattempt", False),
+        ("Yes. But ring me first", "reattempt", False),
+    ],
+)
+def test_a_complete_yes_with_an_extra_request(text: str, intent: str, books: bool) -> None:
+    # The model guesses a slot that has passed. It must not replace the one on offer.
+    guess = (
+        f'{{"intent":"{intent}","day_offset":0,"slot":"morning","language":"en","confidence":1}}'
+    )
+    late = datetime(2026, 12, 21, 15, 0, tzinfo=IST)
+    conv = _chat("tomorrow morning", now=late)
+    handle_turn(conv, text, late, llm_client=_model(guess))
+    assert bool(conv.actions_executed) is books
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "your delivery guy was rude, I want to complain to a manager",
+        "let me talk to a real person",
+        "mujhe shikayat karni hai",
+        "मुझे शिकायत करनी है",
+        "புகார் செய்ய வேண்டும்",
+    ],
+)
+def test_a_complaint_goes_to_the_desk(text: str) -> None:
+    conv = _chat(text)
+    assert (conv.state, conv.outcome) == ("desk", "needs a person")
+
+
+def test_a_complaint_found_by_the_model_goes_to_the_desk() -> None:
+    conv = _chat()
+    model = _model('{"intent":"needs_person","language":"en","confidence":0.9}')
+    handle_turn(conv, "the courier shouted at my mother", NOW, llm_client=model)
+    assert conv.state == "desk"
+
+
+@pytest.mark.parametrize("language", ["en", "hi", "hinglish", "ta"])
+@pytest.mark.parametrize("text", ["yes but what will it cost?", "can I get a discount?"])
+def test_a_money_question_keeps_the_booking_on_offer(text: str, language: str) -> None:
+    conv = _chat("tomorrow morning", text, language=language)
+    assert conv.pending_action == TUESDAY_MORNING[0]
+    assert not conv.actions_executed
+    handle_turn(conv, "ok yes", NOW)
+    assert conv.actions_executed == TUESDAY_MORNING
+
+
+def test_the_amount_is_named_when_asked() -> None:
+    conv = AgentState(language="en", reason_code="COD_NOT_READY", cod_amount=499)
+    assert "INR 499" in handle_turn(conv, "how much do I have to pay?", NOW)[0]
+
+
+@pytest.mark.parametrize("text", ["I want it returned", "my son ordered it, take it back"])
+def test_more_ways_to_ask_for_a_return(text: str) -> None:
+    pending = _chat(text, reason_code="CUSTOMER_REFUSED").pending_action
+    assert pending == {"type": "rto", "reason": "not_wanted"}
+
+
+def test_yes_deliver_there_confirms_the_address() -> None:
+    address = "New address: 12, Sunrise Towers, Hill Road, near Holy Family Hospital, 400050"
+    conv = _chat(address, "Yes correct, please deliver there", reason_code="ADDRESS_ISSUE")
+    assert [a["type"] for a in conv.actions_executed] == ["address_update"]

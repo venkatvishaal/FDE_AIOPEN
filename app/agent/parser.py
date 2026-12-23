@@ -21,6 +21,8 @@ Intent = Literal[
     "abusive",
     "off_topic",
     "discount_or_refund",
+    "cost_question",
+    "needs_person",
     "confirm_yes",
     "confirm_no",
     "unclear",
@@ -33,7 +35,7 @@ class ParseResult(BaseModel):
     weekday: Weekday | None = None
     slot: Slot | None = None
     calendar: tuple[int, int | None] | None = None  # day and month of "25 December"
-    # "not tomorrow": a day from an earlier message no longer counts
+    # "not tomorrow", or two days in one message: a day from an earlier message no longer counts
     refused_day: bool = False
     confidence: float = Field(ge=0.0, le=1.0)
 
@@ -100,6 +102,29 @@ _DISCOUNT_REFUND_RE = re.compile(
     re.IGNORECASE,
 )
 
+# What the customer has to pay. "How much longer" is about time, not money.
+_COST_RE = re.compile(
+    r"\b(?:what|how\s+much)\b(?!\s+(?:longer|time))[^.!?]{0,25}\b(?:cost|charges?|pay|fees?|amount|price)\b|"
+    r"\bhow\s+much\s+(?:is\s+it|money|cash|will\s+it\s+be)\b|"
+    r"\b(?:any|extra|additional)\s+(?:extra\s+|additional\s+)?(?:cost|charges?|fees?)\b[^.!]*\?|"
+    r"\bkitn[aei]\s+(?:ka\s+hai|paisa|paise|rupaye|rupees|dena|dene|amount|charge|cash|lagega|lagenge)\b|"
+    r"कितन[ाेी]\s*(?:का\s*है|पैसा|पैसे|रुपये|रुपए|देना|देने|लगेगा|लगेंगे)|"
+    r"எவ்வளவு\s*(?:பணம்|ரூபாய்|செலுத்த|கட்ட|கொடுக்க|ஆகும்|விலை)|(?:பணம்|விலை|கட்டணம்)\s*எவ்வளவு",
+    re.IGNORECASE,
+)
+
+# A complaint, or a wish to talk to a person, is work for the desk.
+_NEEDS_PERSON_RE = re.compile(
+    r"\b(?:complaints?|complain|supervisor|customer\s+(?:care|support|service)|shikayat|"
+    r"(?:your|a|the|to)\s+manager|manager\s+se|"
+    r"(?:talk|speak)\s+(?:to|with)\s+(?:a|an|some|your|the)?\s*"
+    r"(?:real\s+|actual\s+)?(?:person|human|someone|somebody|agent|executive|representative)|"
+    r"(?:insaan|kisi)\s+se\s+baat\s+kar(?:ni|na|ao|wao|a\s+do))\b|"
+    r"शिकायत|मैनेजर|कस्टमर\s*केयर|किसी\s*(?:इंसान\s*)?से\s*बात\s*कर|"
+    r"புகார்|மேலாளர்|மேனேஜர்|(?:மனிதர்|ஒருவர்|யாராவது)\S*\s+பேச",
+    re.IGNORECASE,
+)
+
 _OFF_TOPIC_RE = re.compile(
     r"(?:\b(?:cricket|score|match\s+kaun|match\s+score|who\s+won|weather|"
     r"recommend\s+a\s+(?:good\s+)?phone|accha\s+phone\s+batao|joke|movie|news)\b|"
@@ -125,7 +150,8 @@ _RTO_NOT_ORDERED_RE = re.compile(
 
 _RTO_NOT_WANTED_RE = re.compile(
     r"(?:\b(?:don't want it|do not want it|no longer want|not wanted|"
-    r"nahi chahiye|wapas le jao|return it|cancel\s+(?:it|order|karo))\b|"
+    r"nahi chahiye|wapas le jao|return it|take (?:it|this) back|"
+    r"want to return|want (?:it|this|the order) returned|cancel\s+(?:it|order|karo))\b|"
     r"अब\s*नहीं\s*चाहिए|वापस\s*ले\s*जा(?:इए|ओ)|रद्द\s*कीजिए|"
     r"இனி\s*வேண்டாம்|திருப்பி\s*அனுப்புங்கள்|ரத்து\s*செய்யுங்கள்)",
     re.IGNORECASE,
@@ -241,25 +267,66 @@ _WEEKDAY_PATTERNS: list[tuple[re.Pattern[str], Weekday]] = [
     (re.compile(r"\b(?:sunday|itwaar|itvaar|ravivar)\b|रविवार|इतवार|ஞாயிறு", re.IGNORECASE), "sun"),
 ]
 
+# "Busy till Friday" says when the customer is away, not when to come.
+_DAY_WORD = "|".join(p.pattern for p, _ in _DAY_PATTERNS + _WEEKDAY_PATTERNS + _SLOT_PATTERNS)
+_UNTIL_RE = re.compile(
+    rf"\b(?:till|until|til|through)\s+(?:the\s+)?(?:(?:{_DAY_WORD})\s*)+|"
+    rf"(?:(?:{_DAY_WORD})\s*)+(?:tak\b|तक|வரை)",
+    re.IGNORECASE,
+)
+
+# Clock times, read only when no part of the day is named. Hours follow SLOT_END_HOUR in the
+# rules gate: "after 5" is evening. "Before 5" could be either slot, so it is left open.
+_CLOCK_RE = re.compile(
+    r"(?<!before )(?<!by )(?<![\d:/.-])\b(?:(?P<after>after|post)\s+)?(?P<h>\d{1,2})(?::\d\d)?"
+    r"(?:\s*(?P<range>-|to|and|se)\s*\d{1,2}(?::\d\d)?)?"
+    r"\s*(?P<unit>am|pm|a\.m\.?|p\.m\.?|o'?clock|baje|बजे|மணி)?(?![\w\d/:-])"
+    r"(?!\s*(?:se\s+pehle|से\s*पहले|days?|hours?|hrs?|min(?:ute)?s?|weeks?|times?|din|ghante|calls?|attempts?|rs|rupees))",
+    re.IGNORECASE,
+)
+
+
+def _clock_slot(text: str) -> Slot | None:
+    for found in _CLOCK_RE.finditer(text):
+        unit = (found["unit"] or "").lower().replace(".", "")
+        if not unit and not found["after"]:
+            continue
+        hour = int(found["h"])
+        if hour > 12:
+            hour -= 12
+            unit = "pm"
+        if unit == "am" or (unit == "pm" and not found["range"] and 9 <= hour <= 11):
+            return "morning" if unit == "am" and 6 <= hour <= 11 else None
+        if 9 <= hour <= 11:
+            return "morning"
+        if hour == 12 or 1 <= hour <= 3:
+            return "afternoon"
+        return "evening" if 4 <= hour <= 7 else None
+    return None
+
+
 # The whole message must be a yes: "ok wait" or "yes but not now" must never trigger a write.
 _YES = (
     r"haan|han|haa|yes|yep|yeah|ok|okay|sahi|theek|thik|confirm|confirmed|ji|sure|correct|"
-    r"ஆம்|சரி|हाँ|हां|जी|ठीक|सही"
+    r"ஆம்|ஆமாங்க|சரி|சரிங்க|ஓகே|हाँ|हां|जी|ठीक|सही|ओके"
 )
 _YES_FILLER = r"hai|है|please|pls|bhai|bhaiya|thanks|thank\s+you"
 # Everyday ways to agree. Still an allowlist: one word outside it and the message is not a yes.
 _YES_MORE = (
     r"(?:please\s+)?(?:book|send|deliver|do|confirm)\s+it|book|go\s+(?:ahead|for\s+it)|sounds\s+good|done|"
-    r"perfect|great|bilkul|"
+    r"perfect|great|bilkul|pakka|absolutely|definitely|of\s+course|exactly|all\s+good|"
+    r"works\s+for\s+me|(?:that|this|it)(?:'s|\s+is)\s+(?:the\s+(?:one|right\s+one)|it)|"
+    r"(?:that|it|this)\s+works\s+for\s+me|पक्का|"
     r"(?:that|this|it)(?:'s|\s+is)?\s+(?:right|fine|good|great|perfect|ok|okay|correct|works)|right|fine|"
     r"(?:that|this)(?:'s|\s+is)\s+my\s+address|(?:address|pata|पता|முகவரி)|"
     r"(?:book\s+)?kar\s+(?:do|dijiye|dein)|bhej\s+(?:do|dijiye)|chalega|"
     r"(?:बुक\s+)?कर\s+(?:दो|दीजिए)|भेज\s+(?:दो|दीजिए)|बिल्कुल|चलेगा|"
     r"ஆமா|ஆமாம்|சரியாக\s+உள்ளது|சரிதான்|அனுப்புங்கள்"
 )
+_YES_JOIN = r"and|then|to|so|aur|और|तो"  # only between yes words, never alone
 _CONFIRM_YES_RE = re.compile(
     rf"^\s*(?:ha|{_YES}|{_YES_MORE})"
-    rf"(?:[\s,.।!]+(?:{_YES}|{_YES_FILLER}|{_YES_MORE}))*[\s,.।!]*$",
+    rf"(?:[\s,.।!]+(?:{_YES}|{_YES_FILLER}|{_YES_MORE}|{_YES_JOIN}))*[\s,.।!]*$",
     re.IGNORECASE,
 )
 
@@ -313,6 +380,33 @@ def pick_language(preferred_language: str | None, city: str | None) -> Language:
     return detect_language(None, preferred_language=preferred_language, city=city)
 
 
+def _found[T](text: str, patterns: list[tuple[re.Pattern[str], T]]) -> list[T]:
+    """Every value named, each read once: "day after tomorrow" is not also "tomorrow"."""
+    values = []
+    for pattern, value in patterns:
+        text, count = pattern.subn(" ", text)
+        if count:
+            values.append(value)
+    return values
+
+
+def _days_and_slots(text: str) -> tuple[list[int | Weekday], list[Slot]]:
+    def days(part: str) -> list[int | Weekday]:
+        return [*_found(part, _DAY_PATTERNS), *_found(part, _WEEKDAY_PATTERNS)]
+
+    named, slots = days(text), _found(text, _SLOT_PATTERNS)
+    without_until = _UNTIL_RE.sub(" ", text)
+    if len(named) > 1:
+        named = days(without_until) or named
+    if len(slots) > 1:
+        slots = _found(without_until, _SLOT_PATTERNS) or slots
+    if len(named) > 1:  # "I was out today, come tomorrow"
+        named = [day for day in named if day != 0]
+    if not slots and (clock := _clock_slot(without_until)):
+        slots = [clock]
+    return named, slots
+
+
 def _extract_day_weekday_slot(
     text: str,
 ) -> tuple[
@@ -320,31 +414,16 @@ def _extract_day_weekday_slot(
     Weekday | None,
     Slot | None,
 ]:
-    day_offset: Literal[0, 1, 2, 3] | None = None
-    for pat, offset in _DAY_PATTERNS:
-        if pat.search(text):
-            day_offset = offset
-            break
-
-    weekday: Weekday | None = None
-    if day_offset is None:
-        for pat, wd in _WEEKDAY_PATTERNS:
-            if pat.search(text):
-                weekday = wd
-                break
-
-    slot: Slot | None = None
-    for pat, s_val in _SLOT_PATTERNS:
-        if pat.search(text):
-            slot = s_val
-            break
-
-    return day_offset, weekday, slot
+    """The day and slot asked for. Two different days, or two slots, are nobody's to guess."""
+    days, slots = _days_and_slots(text)
+    day = days[0] if len(days) == 1 else None
+    slot = slots[0] if len(slots) == 1 else None
+    return (None, day, slot) if isinstance(day, str) else (day, None, slot)
 
 
 def _names_day_and_slot(text: str) -> bool:
-    day_offset, weekday, slot = _extract_day_weekday_slot(_NEGATED_RE.sub(" ", text))
-    return (day_offset is not None or weekday is not None) and slot is not None
+    days, slots = _days_and_slots(_NEGATED_RE.sub(" ", text))
+    return bool(days and slots)
 
 
 def parse(text: str, lang: str = "en") -> ParseResult:
@@ -371,6 +450,9 @@ def parse(text: str, lang: str = "en") -> ParseResult:
     if is_confirm_yes(cleaned):
         return ParseResult(intent="confirm_yes", confidence=0.9)
 
+    if _NEEDS_PERSON_RE.search(cleaned) and not _names_day_and_slot(cleaned):
+        return ParseResult(intent="needs_person", confidence=0.95)
+
     # 3. Abuse ("stop wasting my time" matches no opt-out phrase, so it stays abusive).
     # An angry customer who names a day and a slot still wants the parcel: read the request.
     if _ABUSIVE_RE.search(cleaned) and not _names_day_and_slot(cleaned):
@@ -379,6 +461,9 @@ def parse(text: str, lang: str = "en") -> ParseResult:
     # 4. Discount / refund / free-delivery requests
     if _DISCOUNT_REFUND_RE.search(cleaned):
         return ParseResult(intent="discount_or_refund", confidence=0.95)
+
+    if _COST_RE.search(cleaned) and not _names_day_and_slot(cleaned):
+        return ParseResult(intent="cost_question", confidence=0.95)
 
     # 5. Off-topic
     if _OFF_TOPIC_RE.search(cleaned):
@@ -411,7 +496,7 @@ def parse(text: str, lang: str = "en") -> ParseResult:
         # "No cash then, I will have it tomorrow afternoon" asks for a slot, not for a link.
         clauses = re.split(r"[,.;!।\n]|\b(?:but|lekin|par)\b|लेकिन|ஆனால்", cleaned)
         later = " ".join(c for c in clauses if not _NO_CASH_RE.search(c))
-        if not (any(_extract_day_weekday_slot(later)[:2]) or read_calendar_date(later)):
+        if not (_days_and_slots(later)[0] or read_calendar_date(later)):
             return ParseResult(intent="prepaid", confidence=0.94)
         cleaned = later
 
@@ -430,14 +515,16 @@ def parse(text: str, lang: str = "en") -> ParseResult:
             calendar=calendar,
             confidence=0.96,
         )
-    if names_day or slot is not None:
+    days, slots = _days_and_slots(cleaned)
+    if names_day or days or slots:
         return ParseResult(
             intent="reattempt",
             day_offset=day_offset,
             weekday=weekday,
             slot=slot,
             calendar=calendar,
-            refused_day=any(p.search(refused_text) for p, _ in _DAY_PATTERNS + _WEEKDAY_PATTERNS),
+            refused_day=len(days) > 1
+            or any(p.search(refused_text) for p, _ in _DAY_PATTERNS + _WEEKDAY_PATTERNS),
             confidence=0.65,
         )
 
@@ -458,18 +545,19 @@ def is_yes_naming_a_slot(text: str) -> bool:
     """ "Yes, tomorrow morning is fine": a yes once the day and slot words are taken out."""
     for pattern, _ in _DAY_PATTERNS + _WEEKDAY_PATTERNS + _SLOT_PATTERNS:
         text = pattern.sub(" ", text)
+    text = _CLOCK_RE.sub(" ", text)
     text = re.sub(r"\b(?:is|in\s+the|at|ko|mein|me)\b", " ", text, flags=re.IGNORECASE)
     return bool(re.match(rf"\s*(?:{_YES})\b", text, re.IGNORECASE)) and is_confirm_yes(text)
 
 
 # A longer yes: it must open with a plain yes and carry no doubt, question or other wish.
 _OPENS_WITH_YES_RE = re.compile(
-    r"^\W*(?:yes|yep|yeah|yup|haan|haa|ji\s+haan|हाँ|हां|जी\s+हाँ|जी\s+हां|ஆம்|ஆமா|ஆமாம்)(?![\w\u0900-\u097f])",
+    r"^\W*(?:yes|yep|yeah|yup|haan|haa|ji\s+haan|हाँ|हां|जी\s+हाँ|जी\s+हां|ஆம்|ஆமா|ஆமாம்|ஆமாங்க)(?![\w\u0900-\u097f])",
     re.IGNORECASE,
 )
 _DOUBT_RE = re.compile(
     r"[?]|n't\b|\b(?:but|not|no|never|wait|cancel|later|change|instead|unless|only\s+if|if|who|why|"
-    r"what|when|how|which|maybe|lekin|magar|par|nahi|nahin|mat|ruko|baad|badlo|agar|kya|kaun|kab)\b|"
+    r"what|when(?!\s+(?:he|she|they|you|the)\b)|how|which|maybe|lekin|magar|par|nahi|nahin|mat|ruko|baad|badlo|agar|kya|kaun|kab)\b|"
     r"लेकिन|मगर|नहीं|मत|रुको|रुकिए|बाद|अगर|क्या|कौन|कब|शायद|"
     r"ஆனால்|வேண்டாம்|இல்லை|பிறகு|அப்புறம்|யார்|எப்போ|ஏன்",
     re.IGNORECASE,
@@ -485,7 +573,8 @@ _ECHO = {
     "rto": r"(?:please\s+)?(?:return|cancel|take)\s+(?:it|the\s+order)(?:\s+back)?|return|"
     r"wapas\s+(?:le\s+jao|bhej\s+do|kar\s+do)|वापस\s+(?:ले\s+जा(?:ओ|इए)|भेज\s+दो|कर\s+दो)|"
     r"திருப்பி\s+அனுப்புங்கள்",
-    "address_update": r"(?:please\s+)?update\s+(?:it|the\s+address)",
+    "address_update": r"(?:please\s+)?(?:update\s+(?:it|the\s+address)|"
+    r"(?:deliver|send|bring)\s+(?:it\s+)?there)",
 }
 
 
@@ -493,6 +582,12 @@ def opens_with_plain_yes(text: str) -> bool:
     """A yes the customer wrote, with no "but", "not" or question after it."""
     text = text.replace("’", "'")
     return bool(_OPENS_WITH_YES_RE.search(text)) and not _DOUBT_RE.search(text)
+
+
+def yes_stands_alone(text: str) -> bool:
+    """ "Yes. Also ask them to ring the bell": the first sentence is a complete yes."""
+    first, *more = re.split(r"[.,;!।\n]", text.strip(), maxsplit=1)
+    return bool(more) and opens_with_plain_yes(text) and is_confirm_yes(first)
 
 
 def is_yes_repeating_offer(text: str, action_type: str) -> bool:

@@ -22,6 +22,8 @@
   "ask_day": "Kripya din batayein (aaj, kal ya parso, Monday se Saturday).",
   "ask_slot_passed": "Yeh delivery slot nikal chuka hai. Kripya aaj ka baad wala slot ya koi aur din (Monday se Saturday) batayein.",
   "ask_day_window": "Hum aaj se 3 din tak (Monday se Saturday) hi slot book kar sakte hain. Kripya is window mein din batayein.",
+  "order_amount": "Order ka amount INR {cod_amount} hai.",
+  "no_price_change": "Chat par hum order ka amount change nahi kar sakte.",
   "no_promise": "Chat par hum price change ya koi offer nahi de sakte. Kya aap naya delivery slot book karna chahte hain ya order return karna chahte hain?",
   "close_politely": "Hum yeh chat abhi band kar rahe hain. Agar aapko apne {brand} order ({item}, AWB last 4: {awb_last4}) ke liye madad chahiye toh working hours mein support desk se sampark karein.",
   "redirect": "Main sirf aapke {brand} order ({item}, AWB last 4: {awb_last4}) ki delivery mein madad kar sakta hoon — naya slot, address update, online payment ya return.",

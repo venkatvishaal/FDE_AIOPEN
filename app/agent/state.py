@@ -13,6 +13,7 @@ from app.agent.parser import (
     is_yes_repeating_offer,
     opens_with_plain_yes,
     parse,
+    yes_stands_alone,
 )
 from app.agent.replies import date_label, reason_label, render_safe, slot_label
 from app.llm.client import LLMClient
@@ -406,7 +407,7 @@ def handle_turn(
             day_offset=day_offset,
             weekday=weekday,
             slot=slot,
-            refused_day=False,
+            refused_day=parsed.refused_day,
             named=named,
         )
         return isinstance(decision, Allow) and decision.action == pending
@@ -434,10 +435,21 @@ def handle_turn(
                 conv.decided_by_llm += 1
                 # The model may read a reply, but only an explicit yes can authorise a write.
                 read = "unclear" if model_res.intent == "confirm_yes" else model_res.intent
+                # "Yes. Also ask them to ring the bell": the customer's own yes is complete,
+                # and the model finds no other wish. A day it guesses does not count here.
+                if (
+                    pending
+                    and intent == "unclear"
+                    and pending["type"] != "address_update"
+                    and yes_stands_alone(text)
+                    and ACTION_OF_INTENT.get(model_res.intent, model_res.intent)
+                    in {pending["type"], "confirm_yes"}
+                ):
+                    read = "confirm_yes"
                 # The model only fills in the day or slot that the rules did not find.
                 if read != "unclear" or intent != "reattempt":
                     intent = read
-                    if day_offset is None and weekday is None and named is None:
+                    if read != "confirm_yes" and day_offset is weekday is named is None:
                         day_offset, weekday = model_res.day_offset, model_res.weekday
                     slot = slot or model_res.slot
             else:
@@ -512,6 +524,24 @@ def handle_turn(
             reply = render_safe(conv.language, "cancelled", **fmt)
             conv.bot_messages.append(reply)
             return [reply]
+
+    if intent == "needs_person":
+        conv.state = "desk"
+        conv.outcome = "needs a person"
+        reply = render_safe(conv.language, "handoff_desk", **fmt)
+        conv.bot_messages.append(reply)
+        return [reply]
+
+    # A question about money does not take back the booking on offer: answer, then ask again.
+    offer = conv.pending_action if conv.state == "awaiting_confirm" else None
+    if intent == "cost_question" or (intent == "discount_or_refund" and offer):
+        key = "order_amount" if intent == "cost_question" else "no_price_change"
+        if intent == "discount_or_refund":
+            conv.outcome = "no_promise"
+        ask = _confirm_prompt(conv, offer) if offer else render_safe(conv.language, "clarify")
+        reply = f"{render_safe(conv.language, key, **fmt)} {ask}"
+        conv.bot_messages.append(reply)
+        return [reply]
 
     if intent in ACTION_OF_INTENT and not brand_allows(conv.brand, ACTION_OF_INTENT[intent]):
         conv.state = "desk"
