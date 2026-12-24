@@ -18,9 +18,9 @@
           language, agree on a new time or address, and book it with the courier once.
         </p>
         <div class="hero-actions">
-          <a class="btn btn-lead" href="/try-chat">Try a customer chat</a>
-          <a class="btn" href="/desk">Open the desk (sample data)</a>
-          <form method="post" action="/try-call"><button class="btn" type="submit">Try a voice call</button></form>
+          <a class="btn" href="/try-chat">Try a customer chat</a>
+          <a class="btn btn-outline" href="/desk">Open the desk (sample data)</a>
+          <form method="post" action="/try-call"><button class="btn btn-outline" type="submit">Try a voice call</button></form>
         </div>
         {% if notice %}<p role="alert" class="alert-error">{{ notice }}</p>{% endif %}
         <p class="meta">
@@ -44,7 +44,7 @@
         <div class="hero-chat">
           <div class="bubble bubble-bot">Aapka order aaj deliver nahi ho paya. Kab bhejein?</div>
           <div class="bubble bubble-customer">kal subah</div>
-          <div class="stamp">Booked, morning</div>
+          <div class="booked"><span class="badge badge-rescued">Booked</span> Tomorrow, morning</div>
         </div>
       </div>
     </div>
