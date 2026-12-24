@@ -328,3 +328,51 @@ def test_stop_after_a_follow_up_offer_ends_the_chat(hooks: Hooks) -> None:
     assert hooks.say(cid, "yes") == []
     ship = hooks.tms.shipments[awb]
     assert ship["opted_out"] and ship["next_attempt"] is None
+
+
+@pytest.mark.parametrize(
+    ("language", "text", "yes"),
+    [
+        (
+            "en",
+            "Address wrong. Flat 5, Lake Road, near City Mall, 400034 and come {} evening",
+            "yes",
+        ),
+        (
+            "hinglish",
+            "address galat hai, House 45, MG Road, Shiv Mandir ke paas, 400034 aur kal shaam aana",
+            "haan",
+        ),
+        ("hi", "पता गलत है, मकान 45, एमजी रोड, शिव मंदिर के पास, 400034 और कल शाम को भेजना", "हाँ"),
+        ("ta", "முகவரி தவறு, வீடு 45, காந்தி தெரு, SBI ATM அருகில், 400034 நாளை மாலை வாங்க", "ஆம்"),
+    ],
+)
+def test_a_slot_given_with_the_address_is_offered_after_it(
+    hooks: Hooks, language: str, text: str, yes: str
+) -> None:
+    awb = hooks.ndr("ADDRESS_ISSUE", language)
+    cid = hooks.start(awb)["conversation_id"]
+    assert "400034" in hooks.say(cid, text.format("tomorrow"))[0]
+    (reply,) = hooks.say(cid, yes)
+    ship = hooks.tms.shipments[awb]
+    assert ship["address"]["pincode"] == "400034"
+    assert "22" in reply and ship["next_attempt"] is None  # read back, not booked
+    hooks.say(cid, yes)
+    assert ship["next_attempt"] == {"date": TOMORROW, "slot": "evening"}
+    assert _events(hooks, awb) == ["ADDRESS_UPDATED", "REATTEMPT_SCHEDULED"]
+
+
+@pytest.mark.parametrize("reply", ["no", "STOP", "do you know the cricket score"])
+def test_the_offered_slot_needs_its_own_yes(hooks: Hooks, reply: str) -> None:
+    awb = hooks.ndr("ADDRESS_ISSUE")
+    cid = hooks.start(awb)["conversation_id"]
+    hooks.say(cid, HOME + ". Come tomorrow evening")
+    assert "Tue 22 Dec (evening)" in hooks.say(cid, "yes")[0]
+    hooks.say(cid, reply)
+    assert hooks.tms.shipments[awb]["next_attempt"] is None
+
+
+def test_a_sunday_given_with_the_address_is_not_offered(hooks: Hooks) -> None:
+    cid = hooks.start(hooks.ndr("ADDRESS_ISSUE"))["conversation_id"]
+    hooks.say(cid, HOME + ". Come on Sunday evening")
+    assert "Which day and time" in hooks.say(cid, "yes")[0]

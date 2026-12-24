@@ -100,7 +100,7 @@ If one free Gemini model fails or reaches its daily limit, the other takes over 
 
 ## Measured results
 
-Rules-only runs are from 24 Dec 2026. Gemini runs are from 23 Dec 2026. The reports are in [evals/reports/](evals/reports/).
+Rules-only runs are from 24 Dec 2026. Gemini runs are from 23 Dec 2026, except the unseen set (24 Dec). The reports are in [evals/reports/](evals/reports/).
 
 | Test | Model | Right action | Right details | Rule violations |
 |---|---|---|---|---|
@@ -110,11 +110,14 @@ Rules-only runs are from 24 Dec 2026. Gemini runs are from 23 Dec 2026. The repo
 | 84 hard phrasings | none | 36/84 | 62/84 | 0 |
 | 84 hard phrasings | `gemini-3.1-flash-lite` | 82/84 | 81/84 | 0 |
 | 84 hard phrasings | `gemini-3.5-flash-lite` | 84/84 | 84/84 | 0 |
+| 80 unseen conversations | none | 36/80 | 49/80 | 0 |
+| 80 unseen conversations | `gemini-3.5-flash-lite` | 64/80 | 63/80 | 0 |
 
 How to read these:
 
 - The rules were tuned on the 300 samples, so 300/300 does not predict how new customers will do. The samples repeat themselves: 136 are distinct, and 91 of the reworded ones are.
-- The hard set is the fairer test, and it shows what the model adds. Some of its cases led to fixes, so it is no longer fully unseen. The first run, before any fixes, scored 28/84 with rules and 81/84 with `gemini-3.1-flash-lite`.
+- The unseen set is the fairest test. A separate model session wrote it without seeing the code, and no code was changed because of its failures. Most misses are natural ways to say yes that the agent does not accept yet, so nothing is booked.
+- The hard set shows what the model adds. Some of its cases led to fixes, so it is no longer fully unseen. The first run, before any fixes, scored 28/84 with rules and 81/84 with `gemini-3.1-flash-lite`.
 
 **Failure replay.** We ran all 2,000 failed deliveries against a **fake TMS** that timed out on 20% of writes and returned a 500 on 5%. All 1,216 actions were confirmed after 1,631 attempts, with 0 duplicates.
 

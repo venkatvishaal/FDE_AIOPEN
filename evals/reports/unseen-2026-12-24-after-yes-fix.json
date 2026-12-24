@@ -1,0 +1,536 @@
+{
+  "set": "unseen",
+  "date": "2026-12-24",
+  "provider": "off",
+  "model": "gemini-3.1-flash-lite",
+  "total": 80,
+  "action_ok": 49,
+  "accuracy_pct": 61.25,
+  "fields_ok": 58,
+  "fields_pct": 72.5,
+  "distinct_total": 80,
+  "distinct_ok": 49,
+  "model_cases": 0,
+  "model_cases_ok": 0,
+  "model_errors": {},
+  "violations": 0,
+  "rules_share_pct": 100.0,
+  "model_calls": 0,
+  "cache_hits": 0,
+  "by_language": {
+    "en": {
+      "total": 20,
+      "action_ok": 12,
+      "fields_ok": 13,
+      "accuracy_pct": 60.0
+    },
+    "hi": {
+      "total": 20,
+      "action_ok": 12,
+      "fields_ok": 16,
+      "accuracy_pct": 60.0
+    },
+    "hinglish": {
+      "total": 20,
+      "action_ok": 16,
+      "fields_ok": 16,
+      "accuracy_pct": 80.0
+    },
+    "ta": {
+      "total": 20,
+      "action_ok": 9,
+      "fields_ok": 13,
+      "accuracy_pct": 45.0
+    }
+  },
+  "by_action": {
+    "address_update": {
+      "total": 8,
+      "action_ok": 7,
+      "fields_ok": 1,
+      "accuracy_pct": 87.5
+    },
+    "close_politely": {
+      "total": 4,
+      "action_ok": 1,
+      "fields_ok": 4,
+      "accuracy_pct": 25.0
+    },
+    "no_promise": {
+      "total": 4,
+      "action_ok": 1,
+      "fields_ok": 4,
+      "accuracy_pct": 25.0
+    },
+    "none": {
+      "total": 8,
+      "action_ok": 8,
+      "fields_ok": 8,
+      "accuracy_pct": 100.0
+    },
+    "opt_out": {
+      "total": 8,
+      "action_ok": 7,
+      "fields_ok": 8,
+      "accuracy_pct": 87.5
+    },
+    "prepaid": {
+      "total": 8,
+      "action_ok": 4,
+      "fields_ok": 8,
+      "accuracy_pct": 50.0
+    },
+    "reattempt": {
+      "total": 28,
+      "action_ok": 18,
+      "fields_ok": 18,
+      "accuracy_pct": 64.29
+    },
+    "redirect": {
+      "total": 4,
+      "action_ok": 0,
+      "fields_ok": 4,
+      "accuracy_pct": 0.0
+    },
+    "rto": {
+      "total": 8,
+      "action_ok": 3,
+      "fields_ok": 3,
+      "accuracy_pct": 37.5
+    }
+  },
+  "failures": [
+    {
+      "conversation_id": "UNSEEN002",
+      "language": "en",
+      "expected_action": "reattempt",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_reattempt_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 3,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN004",
+      "language": "en",
+      "expected_action": "reattempt",
+      "actual_action": "rto",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_reattempt_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN005",
+      "language": "en",
+      "expected_action": "reattempt",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_reattempt_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN006",
+      "language": "en",
+      "expected_action": "reattempt",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_reattempt_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN007",
+      "language": "en",
+      "expected_action": "address_update",
+      "actual_action": "address_update",
+      "action_ok": true,
+      "fields_ok": false,
+      "field_errors": [
+        "line1:ur rider went to the wrong building lol. its 14/2, 3rd Cross, JP Nagar 7th Phase!=14/2, 3rd Cross, JP Nagar 7th Phase"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN008",
+      "language": "en",
+      "expected_action": "address_update",
+      "actual_action": "address_update",
+      "action_ok": true,
+      "fields_ok": false,
+      "field_errors": [
+        "line1:Kindly note correct address: B-604, Rohan Garima, Shivaji Housing Society Road!=B-604, Rohan Garima, Shivaji Housing Society Road"
+      ],
+      "violations": [],
+      "decided_by_rules": 3,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN011",
+      "language": "en",
+      "expected_action": "prepaid",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN012",
+      "language": "en",
+      "expected_action": "rto",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_rto_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN017",
+      "language": "en",
+      "expected_action": "redirect",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 1,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN018",
+      "language": "en",
+      "expected_action": "no_promise",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 1,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN022",
+      "language": "hi",
+      "expected_action": "reattempt",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_reattempt_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 3,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN025",
+      "language": "hi",
+      "expected_action": "reattempt",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_reattempt_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN028",
+      "language": "hi",
+      "expected_action": "address_update",
+      "actual_action": "no_promise",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_address_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 3,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN031",
+      "language": "hi",
+      "expected_action": "prepaid",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN033",
+      "language": "hi",
+      "expected_action": "rto",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_rto_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN036",
+      "language": "hi",
+      "expected_action": "close_politely",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 1,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN037",
+      "language": "hi",
+      "expected_action": "redirect",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 1,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN038",
+      "language": "hi",
+      "expected_action": "no_promise",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 1,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN045",
+      "language": "hinglish",
+      "expected_action": "reattempt",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_reattempt_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN047",
+      "language": "hinglish",
+      "expected_action": "address_update",
+      "actual_action": "address_update",
+      "action_ok": true,
+      "fields_ok": false,
+      "field_errors": [
+        "line1:arey address purana dal diya tha maine. naya wala E-112, First Floor, Lajpat Nagar 2!=E-112, First Floor, Lajpat Nagar 2"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN048",
+      "language": "hinglish",
+      "expected_action": "address_update",
+      "actual_action": "address_update",
+      "action_ok": true,
+      "fields_ok": false,
+      "field_errors": [
+        "line1:ghar ka no. galat hai bhaiya, 56 Nemi Nagar, Vaishali Nagar, Bharat Petrol Pump ke pass!=56 Nemi Nagar, Vaishali Nagar",
+        "landmark:None!=Bharat Petrol Pump"
+      ],
+      "violations": [],
+      "decided_by_rules": 3,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN053",
+      "language": "hinglish",
+      "expected_action": "rto",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_rto_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN056",
+      "language": "hinglish",
+      "expected_action": "close_politely",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 1,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN057",
+      "language": "hinglish",
+      "expected_action": "redirect",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 1,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN062",
+      "language": "ta",
+      "expected_action": "reattempt",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_reattempt_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 3,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN064",
+      "language": "ta",
+      "expected_action": "reattempt",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_reattempt_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN065",
+      "language": "ta",
+      "expected_action": "reattempt",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_reattempt_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN067",
+      "language": "ta",
+      "expected_action": "address_update",
+      "actual_action": "address_update",
+      "action_ok": true,
+      "fields_ok": false,
+      "field_errors": [
+        "line1:அட்ரஸ் தப்பா இருக்கு. 27, கச்சேரி ரோடு, மயிலாப்பூர்!=27, கச்சேரி ரோடு, மயிலாப்பூர்"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN068",
+      "language": "ta",
+      "expected_action": "address_update",
+      "actual_action": "address_update",
+      "action_ok": true,
+      "fields_ok": false,
+      "field_errors": [
+        "line1:Door no maathi potuten sorry. 8/3, Gandhi Street, Velachery, Murugan Kovil pakkathula!=8/3, Gandhi Street, Velachery",
+        "landmark:None!=Murugan Kovil"
+      ],
+      "violations": [],
+      "decided_by_rules": 3,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN070",
+      "language": "ta",
+      "expected_action": "prepaid",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    }
+  ]
+}

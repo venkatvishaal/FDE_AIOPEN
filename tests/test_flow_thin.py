@@ -114,6 +114,7 @@ def test_thin_chat_flow_with_enqueued_outbox(monkeypatch: Any) -> None:
     monkeypatch.setattr(chat_routes, "start_conversation", fake_start)
     monkeypatch.setattr(chat_routes, "save_agent_turn", fake_save_turn)
     monkeypatch.setattr(chat_routes, "get_pii", lambda _ndr_id: {})
+    monkeypatch.setattr(chat_routes, "past_actions", lambda _ndr_id: [])
     monkeypatch.setattr(chat_routes, "_llm_client", lambda: None)
     monkeypatch.setattr(chat_routes, "enqueue", fake_enqueue)
     monkeypatch.setattr(chat_routes, "list_sample_previews", lambda limit=6: [store["conv"]])

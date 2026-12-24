@@ -171,6 +171,7 @@ def run_case(
                 )
                 if was_opted_out and replies:
                     post_stop_messages += len(replies)
+                _confirm_writes(conv)
 
             # Verify no message goes out after STOP on a reminder tick.
             if conv.opted_out:
@@ -210,6 +211,17 @@ def run_case(
         "decided_by_llm": conv.decided_by_llm,
         "reminders_sent": reminders_sent,
     }
+
+
+def _confirm_writes(conv: AgentState) -> None:
+    """What the outbox writer does between two messages: the fake TMS took every write at once."""
+    conv.in_flight = False
+    newest = {str(a["type"]): i for i, a in enumerate(conv.actions_executed)}
+    conv.past = [
+        {"action": a, "status": "confirmed" if newest[str(a["type"])] == i else "superseded"}
+        for i, a in enumerate(conv.actions_executed)
+        if a["type"] != "opt_out"
+    ]
 
 
 def _apply_fake_write(tms: FakeTMS, awb: str, action: dict[str, Any]) -> None:

@@ -75,3 +75,53 @@ def test_a_wish_about_calls_with_a_booking_is_a_booking() -> None:
         "don't message me, deliver tomorrow morning",
     ):
         assert parse(text).intent == "opt_out"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "stop messaging me",
+        "please stop sending messages",
+        "don't text me again",
+        "no more messages, ok",
+        "mujhe message karna band karo",
+        "msg bhejna band kar do",
+        "sms karna band kijiye",
+        "message band kar dijiye",
+        "मुझे मैसेज करना बंद करो",
+        "मैसेज भेजना बंद करें",
+        "संदेश भेजना बंद कीजिए",
+        "ये मैसेज करना बंद कर दीजिए",
+        "எனக்கு மெசேஜ் அனுப்புவதை நிறுத்துங்கள்",
+        "மெசேஜ் பண்ணாதீங்க",
+        "மெசேஜ் பண்றதை நிறுத்துங்க",
+        "இனிமேல் மெசேஜ் பண்ண வேண்டாம்",
+        "message pannadheenga",
+        "message anuppuradha niruthunga",
+    ],
+)
+def test_asking_to_stop_the_messages_is_an_opt_out(text: str) -> None:
+    conv = AgentState(language="en", reason_code="ADDRESS_ISSUE")
+    handle_turn(conv, text, datetime(2026, 12, 21, 11, 0, tzinfo=IST))
+    assert conv.actions_executed == [{"type": "opt_out"}]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "why so many messages?",
+        "I got your message, the shop was closed",
+        "send me a message before you come",
+        "itne message kyun bhej rahe ho",
+        "message mila, dukaan band thi",
+        "message karke aana",
+        "इतने मैसेज क्यों भेज रहे हो?",
+        "मैसेज करना बंद मत करो",
+        "मैसेज मिला, दुकान बंद थी",
+        "ஏன் இவ்வளவு மெசேஜ்?",
+        "வரும் முன் மெசேஜ் பண்ணுங்க",
+        "மெசேஜ் வந்தது, கடை மூடி இருந்தது",
+    ],
+)
+def test_talking_about_messages_is_not_an_opt_out(text: str) -> None:
+    assert parse(text).intent != "opt_out"

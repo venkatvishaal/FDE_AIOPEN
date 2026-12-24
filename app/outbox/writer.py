@@ -30,6 +30,7 @@ def _notify(intent: dict[str, Any], text_for: Callable[[str, dict[str, Any]], st
         row = conn.execute(
             """
             SELECT c.language, n.brand, n.item_name, n.awb,
+                   c.agent_state->'slot_offer' AS slot_offer,
                    EXISTS (
                        SELECT 1 FROM opt_out o
                        JOIN pii_vault p ON p.phone_hash = o.phone_hash
@@ -53,6 +54,7 @@ def _notify(intent: dict[str, Any], text_for: Callable[[str, dict[str, Any]], st
         "item": row["item_name"] or "package",
         "awb_last4": str(row["awb"])[-4:],
         "slot_booked": row["slot_booked"],
+        "slot_offer": row["slot_offer"],
     }
     text = text_for(str(row["language"]), facts)
     if text:

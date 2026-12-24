@@ -180,7 +180,10 @@ def _print_report(report: dict[str, Any]) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run NDR agent evaluation.")
     parser.add_argument(
-        "--set", dest="set_name", required=True, help="gold | mutated | attacks | hard"
+        "--set",
+        dest="set_name",
+        required=True,
+        help="gold | mutated | attacks | hard | unseen | confirm",
     )
     parser.add_argument("--provider", default=None, help="Override LLM_PROVIDER")
     parser.add_argument("--model", default=None, help="Override model name")

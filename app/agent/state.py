@@ -5,14 +5,16 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any
 
-from app.agent.address import ParsedAddress, parse_address
+from app.agent.address import ParsedAddress, parse_address, text_after_pincode
 from app.agent.dates import SundayConflict, calendar_date, resolve
 from app.agent.language import customer_language
 from app.agent.parser import (
     is_yes_naming_a_slot,
+    is_yes_repeating_address,
     is_yes_repeating_offer,
     opens_with_plain_yes,
     parse,
+    wants_it_brought,
     yes_stands_alone,
 )
 from app.agent.replies import date_label, reason_label, render_safe, slot_label
@@ -72,6 +74,8 @@ class AgentState:
     pending_action: dict[str, Any] | None = None
     partial_address: dict[str, Any] | None = None
     partial_slot: dict[str, str] = field(default_factory=dict)  # last "date" and "slot" named
+    # A slot named with the new address. Offered, and only then bookable, once that is confirmed.
+    slot_offer: dict[str, Any] | None = None
     awaiting_step_up: bool = False
     step_up_passed: bool = False
     step_up_asked_again: bool = False  # one repeat of the step-up question per chat
@@ -136,6 +140,8 @@ def _execute_action(
     enqueue_fn: ActionEnqueuer | None,
 ) -> str:
     conv.actions_executed.append(dict(action))
+    if action["type"] == "address_update" and len(conv.partial_slot) == 2:
+        conv.slot_offer = {"type": "reattempt", **conv.partial_slot}
     conv.partial_address = None
     conv.partial_slot = {}
     conv.in_flight = True
@@ -387,6 +393,12 @@ def handle_turn(
             msg = render_safe(conv.language, key, **_base_fmt(conv))
             conv.bot_messages.append(msg)
             return [msg]
+        if conv.slot_offer and not _done(conv, "reattempt"):  # the desk may have booked one
+            # "Address updated. Shall we come tomorrow evening?" was our last message.
+            conv.state = "awaiting_confirm"
+            conv.pending_action, conv.slot_offer = conv.slot_offer, None
+            settled = False
+    if settled:
         if parsed.intent in CHANGE_INTENTS - FOLLOW_UP_INTENTS:
             conv.customer_turns.append(text)
             return _change_to_desk(conv)
@@ -485,6 +497,12 @@ def handle_turn(
 
     if pending and (
         is_yes_repeating_offer(text, pending["type"])
+        or (
+            pending["type"] == "address_update"
+            and is_yes_repeating_address(
+                text, pending["line1"], pending.get("landmark"), pending["pincode"]
+            )
+        )
         or (intent == pending["type"] == "reattempt" and is_yes_naming_a_slot(text) and same_slot())
     ):
         intent = "confirm_yes"
@@ -557,6 +575,10 @@ def handle_turn(
     ):
         intent = "confirm_yes"
 
+    # A return is final, so a yes that may mean "yes, bring it" gets the question again.
+    if intent == "confirm_yes" and pending and pending["type"] == "rto" and wants_it_brought(text):
+        intent = "unclear"
+
     # Always honor opt-out immediately, in any state.
     if intent == "opt_out":
         return _opt_out(conv, now, enqueue_fn)
@@ -600,8 +622,15 @@ def handle_turn(
                 conv.bot_messages.append(reply)
                 return [reply]
         if intent == "confirm_no":
+            # A plain "no" to tomorrow morning, then "evening": the day still stands.
+            refused = conv.pending_action
+            keep_day = (
+                refused["type"] == "reattempt"
+                and parsed.intent == "confirm_no"
+                and not parsed.refused_day
+            )
             conv.pending_action = None
-            conv.partial_slot = {}
+            conv.partial_slot = {"date": str(refused["date"])} if keep_day else {}
             conv.state = "awaiting_reply"
             reply = render_safe(conv.language, "cancelled", **fmt)
             conv.bot_messages.append(reply)
@@ -650,6 +679,13 @@ def handle_turn(
     if (conv.partial_address and parsed_addr and parsed_addr.is_pincode_only) or (
         intent == "address_update"
     ):
+        extra = parse(text_after_pincode(text)) if parsed_addr and parsed_addr.pincode else None
+        if extra and extra.intent == "reattempt" and extra.confidence >= 0.7:
+            when = {"day_offset": extra.day_offset, "weekday": extra.weekday, "slot": extra.slot}
+            on = calendar_date(*extra.calendar, now.date()) if extra.calendar else None
+            slot_too = _decide_slot(conv, now, refused_day=True, named=on, **when)
+            if isinstance(slot_too, Allow):
+                _remember_slot(conv, now, slot_too, named=on, **when)
         reply = _handle_address_proposal(conv, parsed_addr, now, checker)
         conv.bot_messages.append(reply)
         return [reply]

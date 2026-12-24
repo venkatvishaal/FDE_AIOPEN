@@ -9,7 +9,7 @@ import os
 import time
 import uuid
 from collections.abc import Iterator
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 import httpx
@@ -21,7 +21,7 @@ from app.agent.scheduler import PostgresSchedulerStore, run_tick
 from app.agent.state import AgentState
 from app.chat import eval_store
 from app.chat import routes as chat
-from app.clock import now_ist
+from app.clock import IST, freeze, now_ist
 from app.config import get_settings
 from app.db import repo
 from app.db.conn import close_pool, get_conn, get_direct_conn
@@ -648,3 +648,29 @@ def test_chat_books_a_slot_after_prepaid_then_changes_it_once(
     assert (_chat(ndr_id)["state"], _chat(ndr_id)["outcome"]) == ("desk", "change_requested")
     assert _statuses(ndr_id) == ["confirmed", "superseded", "confirmed"]
     assert len(tms.write_log) == 3
+
+
+def test_a_slot_given_with_the_address_is_read_back_and_booked_on_its_own_yes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Sure:
+        def check_pincode(self, pincode: str) -> dict[str, Any]:
+            return {"pincode": pincode, "valid": True, "serviceable": True}
+
+    monkeypatch.setattr(chat, "get_tms_client", Sure)
+    monkeypatch.setattr(chat, "_llm_client", lambda: None)
+    ndr_id, awb = _ids()
+    repo.upsert_ndr_batch([_event(ndr_id, awb) | {"reason_code": "ADDRESS_ISSUE"}])
+    token = _chat(ndr_id)["token"]
+    address = "Address wrong. Flat 5, Lake Road, near City Mall, 400034 and come tomorrow evening"
+    monday = datetime(2026, 12, 21, 11, 0, tzinfo=IST)
+    with freeze(monday):
+        for text, statuses in ((address, []), ("yes", ["confirmed"])):
+            chat.post_customer_message(token, chat.MessageIn(text=text))
+            process_once(client=FakeTMS())
+            assert _statuses(ndr_id) == statuses
+        offers = [m["text"] for m in repo.list_messages(str(_chat(ndr_id)["id"]))]
+        assert any("Tue 22 Dec (evening)" in t for t in offers)
+        chat.post_customer_message(token, chat.MessageIn(text="yes"))
+        process_once(client=FakeTMS())
+    assert [p["action"]["type"] for p in past_actions(ndr_id)] == ["address_update", "reattempt"]

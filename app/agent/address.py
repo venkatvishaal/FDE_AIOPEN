@@ -40,6 +40,8 @@ _CITY_TAIL_RE = re.compile(rf"{_CITY}[\s,\-–]*$", re.IGNORECASE)
 _PINCODE_AFTER_CITY_RE = re.compile(
     rf"{_CITY}[\s,\-–]+([1-9]\d{{2}}\s?\d{{3}})(?!\d)", re.IGNORECASE
 )
+# "..., 400034 aur kal shaam ko bhejna": other words follow. Used only if they hold no address text.
+_PINCODE_THEN_WORDS_RE = re.compile(r",\s*([1-9]\d{2}\s?\d{3})(?=\s+[^\W\d])")
 _BARE_PINCODE_TAIL_RE = re.compile(r",\s*(\d{4,6})\s*[।.]?\s*$")
 
 # Landmark extraction (near X, landmark X, X ke paas, X के पास, X அருகில்)
@@ -154,12 +156,22 @@ def _cut_after_pincode(body: str) -> tuple[str, str] | None:
         or _PINCODE_PLAIN_RE.search(body)
     )
     if not pin:
+        pin = _PINCODE_THEN_WORDS_RE.search(body)
+        # A clock time has digits and commas too, so only address words count here.
+        if pin and _MAYBE_ADDRESS_RE.search(re.sub(r"[\d,]", " ", body[pin.end() :])):
+            return None
+    if not pin:
         return None
     landmark = re.match(r"\s*,?[^,.।!?]+", body[pin.end() :])
     keep = (
         landmark[0] if landmark and any(p.search(landmark[0]) for p in _LANDMARK_PATTERNS) else ""
     )
     return body[: pin.start()].strip() + keep, re.sub(r"\s", "", pin.group(1))
+
+
+def text_after_pincode(text: str) -> str:
+    """What follows the pincode, where a customer may add when to deliver."""
+    return re.split(r"(?<!\d)[1-9]\d{2}\s?\d{3}(?!\d)", text, maxsplit=1)[-1]
 
 
 def parse_address(text: str) -> ParsedAddress | None:

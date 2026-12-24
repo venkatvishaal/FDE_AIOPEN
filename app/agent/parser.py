@@ -73,7 +73,11 @@ _OPT_OUT_PHRASE_RE = re.compile(
     r"(?:message|msg|sms)s?\s+(?:vend?aa?m|anupp?a\s+vend?aa?m|anupp?aa?[dt]h?(?:ee?|i)nga?l?)|"
     r"(?:remove|delete)\s+(?:my|this)\s+(?:phone\s+|mobile\s+)?(?:number|no)|"
     r"(?:message|msg|sms)s?\s+(?:mat|na|nahi|nahin|band)\s+"
-    r"(?:karo|karna|karein|kijiye|bhejo|bhejna|bhejiye))\b|"
+    r"(?:karo|karna|karein|kijiye|bhejo|bhejna|bhejiye)|"
+    r"(?:message|msg|sms)s?\s+(?:(?:karna|bhejna)\s+)?(?:band|bandh|stop)\s+"
+    r"(?:karo|karna|karein|kijiye|kariye|kar\s+(?:do|dein|dijiye))|"
+    r"(?:message|msg|sms)s?\s+(?:pann?aa?[dt]h?(?:ee?|i)nga?l?|panna\s+vend?aa?m|"
+    r"(?:pann?(?:ura|ara|ra)|anupp?(?:ura|ara|ra))[dt]h?ai?\s+niru(?:th?|thth)u(?:nga|ngal)?))\b|"
     r"(?:^|[.,!;]\s*|\b(?:please|pls|want|send)\s+)no\s+more\s+"
     r"(?:(?:of|these|those|such|your|any|the)\s+)*"
     rf"(?:messages?|msgs?|sms|texts?|whatsapp)\b{_MSG_END}|"
@@ -83,6 +87,10 @@ _OPT_OUT_PHRASE_RE = re.compile(
     r"(?:செய்தி|மெசேஜ்?)(?:கள்|களை|ஐ)?\s*வேண்டாம்|"
     r"(?:मैसेज|मेसेज|संदेश)\s*(?:मत|ना|न|नहीं|बंद)\s*"
     r"(?:भेजो|भेजें|भेजिए|भेजना|करो|करें|कीजिए|करना)|"
+    r"(?:मैसेज|मेसेज|संदेश)\s*(?:(?:करना|भेजना)\s*)?(?:बंद|बन्द)\s*"
+    r"(?:करो|करें|कीजिए|करिए|कर\s*(?:दो|दें|दीजिए))|"
+    r"(?:செய்தி|மெசேஜ்?)(?:கள்|களை|ஐ)?\s*(?:(?:அனுப்பு(?:வதை|றதை)|அனுப்பறதை|"
+    r"பண்(?:ணுவதை|ணுறதை|றதை))\s*நிறுத்து|பண்ண(?:ாதீர்கள்|ாதீங்க|\s*வேண்டாம்))|"
     r"(?:செய்தி|மெசேஜ்?)(?:கள்|களை|ஐ)?\s*(?:நிறுத்து|அனுப்ப(?:ாதீர்கள்|ாதீங்க|\s*வேண்டாம்)))",
     re.IGNORECASE,
 )
@@ -169,17 +177,21 @@ _RTO_NOT_WANTED_RE = re.compile(
     r"(?:\b(?:don't want it|do not want it|no longer want|not wanted|"
     r"nahi chahiye|wapas le jao|return it|take (?:it|this) back|"
     r"want to return|want (?:it|this|the order) returned|cancel\s+(?:it|order|karo)|"
-    r"(?:ini(?:me)?|parcel|order)\s+vend?aa?m|thiruppi\s+anupp?unga|cancel\s+pann(?:unga|idunga))\b|"
+    r"(?:ini(?:me)?|parcel|order|enakk?u)\s+vend?aa?m|"
+    r"thiruppi\s+anupp?(?:unga|idunga)|cancel\s+pann(?:unga|idunga))\b|"
     r"अब\s*नहीं\s*चाहिए|वापस\s*ले\s*जा(?:इए|ओ)|रद्द\s*कीजिए|"
-    r"இனி\s*வேண்டாம்|திருப்பி\s*அனுப்புங்கள்|ரத்து\s*செய்யுங்கள்)",
+    r"(?:இனி|எனக்கு)\s*வேண்டாம்|திருப்பி\s*அனுப்(?:புங்க|பிடுங்க|பி\s*விடுங்க)|"
+    r"ரத்து\s*செய்யுங்கள்)",
     re.IGNORECASE,
 )
 
 _PREPAID_RE = re.compile(
     r"(?:\b(?:prepaid|pay\s*online|online\s*pay|upi|payment\s*link|upi\s*link|"
-    r"card\s*se|gpay|phonepe|paytm)\b|"
-    r"ऑनलाइन\s*भुगतान|पेमेंट\s*लिंक|यूपीआई|"
-    r"ஆன்லைனில்\s*செலுத்த|யூபிஐ)",
+    r"card\s*se|g[\s-]?pay|google\s*pay|phonepe|paytm)\b|"
+    # "फोन पे" and "phone pe" with a space also mean "on the phone", so they are left out.
+    r"ऑनलाइन\s*भुगतान|पेमेंट\s*लिंक|यूपीआई|जी\s?पे(?![\u0900-\u097f])|गूगल\s*पे|फ(?:़)?ोनपे|पेटीएम|"
+    # Not "போன் பேசுங்க" (speak on the phone).
+    r"ஆன்லைனில்\s*செலுத்த|யூபிஐ|(?:ஜி|கூகுள்|போன்)\s*பே(?!ச)|பேடிஎம்)",
     re.IGNORECASE,
 )
 _NO_CASH_RE = re.compile(
@@ -382,6 +394,70 @@ _CONFIRM_YES_RE = re.compile(
     re.IGNORECASE,
 )
 
+# "Ya that's right", "haan bilkul yahi hai": a clear yes first, then only words from these lists.
+# One word outside them and the message is not a yes, however it starts.
+_WORD_RE = re.compile(r"[a-z']+|[\u0900-\u097f]+|[\u0b80-\u0bff]+|[^\s,.।!\-]", re.IGNORECASE)
+_YES_START = frozenset(
+    "yes yess yep yup yea yeah yaa ya ok okay okk okie sure haan han haa ha haanji hanji haji ji "
+    "aama aamaa aamaam aamam ama amaam seri sari seringa saringa "
+    "हाँ हां हा हाँजी हांजी जी ओके ठीक ஆம் ஆமா ஆமாம் ஆமாங்க சரி சரிங்க ஓகே".split()
+)
+_YES_AGREE = _YES_START | frozenset(
+    "that thats that's this it its it's is the my all so sir madam mam bro dear please pls plz "
+    "thanks thank you thankyou right correct fine good great perfect done exactly confirm "
+    "confirmed absolutely definitely u you got everything "
+    "bilkul bilkool ekdum ekdam yahi yehi wahi wohi yeh ye hai h he hain sahi shi theek thik thk "
+    "tik pakka rahega hoga sab likha likhi bhai bhaiya bhaiyya beta yaar "
+    "didi aap dhanyavaad shukriya "
+    "बिल्कुल बिलकुल एकदम यही वही यह ये है हैं सही पक्का रहेगा होगा भाई भैया बेटा सर मैडम दीदी आप "
+    "धन्यवाद शुक्रिया कन्फर्म सब लिखा लिखी "
+    "idhu idhuthaan idhudhaan idhaan adhu adhaan adhuthaan thaan dhaan crt nandri anna thambi "
+    "இது இதுதான் இதான் இதுதாங்க அது அதுதான் அதான் அதேதான் தான் சரிதான் சரியாக இருக்கு "
+    "உள்ளது கரெக்ட் கரெக்டா நன்றி அண்ணா தம்பி சார் மேடம் கண்டிப்பா கண்டிப்பாக".split()
+)
+_YES_DO = frozenset(
+    "do go ahead book proceed update kar kr karo kardo krdo kardo kijiye dijiye dijie dein do "
+    "कर करो कीजिए दो दीजिए दें अपडेट "
+    "pannunga pannidunga pannidunga pannu seinga appadiye apdiye "
+    "பண்ணுங்க பண்ணிடுங்க பண்ணுங்கள் செய்யுங்க செய்யுங்கள் அப்படியே".split()
+)
+_YES_ADDRESS = frozenset("address adress addres pata पता एड्रेस मुगवरी முகவரி அட்ரஸ் அட்ரெஸ்".split())
+# A wish for the courier changes nothing in the booking. It is not passed on.
+_YES_REMARK_RE = re.compile(
+    r"\b(?:and\s+|but\s+)?(?:please\s+|pls\s+|plz\s+|just\s+)*(?:"
+    r"(?:call|ring|phone)\s+(?:me\s+)?(?:once\s+)?(?:before|when)\s+(?:you\s+|u\s+)?"
+    r"(?:come|coming|reach|reaching|delivery|delivering|arrive|arriving)|"
+    r"(?:don't|do\s+not|dont)\s+be\s+late|(?:come\s+)?on\s+time)\b|"
+    r"\b(?:aur\s+|bas\s+)?(?:(?:aane|aney)\s+se\s+pe?hle\s+(?:ek\s+)?(?:call|phone)\s+"
+    r"(?:kar|kr)\s*(?:dena|lena|do|na)|(?:call|phone)\s+(?:karke|krke|kar\s+ke)\s+(?:aana|ana|aaiye)|"
+    r"(?:der|late)\s+(?:mat|na)\s+(?:karna|krna|kijiye)|(?:time|samay)\s+(?:pe|par)\s+(?:aana|ana|aaiye)|"
+    r"jaldi)\b|"
+    r"(?:और\s+|बस\s+)?(?:आने\s+से\s+पहले\s+(?:एक\s+)?(?:कॉल|फोन|फ़ोन)\s+कर\s*(?:देना|लेना|दीजिए|ना)|"
+    r"(?:कॉल|फोन|फ़ोन)\s+करके\s+(?:आना|आइए|आइएगा)|(?:देर|लेट)\s+मत\s+(?:करना|कीजिए|कीजिएगा)|"
+    r"(?:टाइम|समय)\s+(?:पर|पे)\s+(?:आना|आइए|आइएगा)|जल्दी)|"
+    r"வர(?:ும்|றதுக்கு)?\s*முன்(?:னாடி|னால|பு)?\s+(?:ஒரு\s+)?(?:போன்|கால்)\s+பண்ணுங்க|"
+    r"(?:போன்|கால்)\s+பண்ணிட்டு\s+வாங்க|லேட்\s+பண்ணாதீங்க|(?:சீக்கிரம்|டைமுக்கு)(?:\s+வாங்க)?",
+    re.IGNORECASE,
+)
+
+
+def _is_worded_yes(text: str) -> bool:
+    text = re.sub(r"([a-z])\1{2,}", r"\1\1", _YES_REMARK_RE.sub(" ", text.lower()))
+    words = _WORD_RE.findall(text)
+    if not words or len(words) > 10 or words[0] not in _YES_START:
+        return False
+    if words[:2] == ["ha", "ha"] or (words[1:2] == ["is"] and words[2:3] in (["it"], ["this"])):
+        return False  # laughing, or "yes is it right" without its question mark
+    for clause in re.split(r"[,.;!।]", text):
+        words = _WORD_RE.findall(clause)
+        # "Ok, address do" asks us to send the address, "haan address sahi karo" to correct it.
+        names_address = any(w in _YES_ADDRESS for w in words)
+        allowed = _YES_AGREE | (_YES_ADDRESS if names_address else _YES_DO)
+        if not all(w in allowed for w in words):
+            return False
+    return True
+
+
 # The same for a no: "no more of these messages" is not an answer to the question asked.
 _NO = r"vend?aa?m|illai|nahi|nahin|na|no|nope|galat|wrong|change|badlo|இல்லை|வேண்டாம்|नहीं"
 _NO_FILLER = r"that's|that|is|it|not|correct|thanks|thank\s+you|sorry|sir|ji|जी"
@@ -540,6 +616,7 @@ def parse(text: str, lang: str = "en") -> ParseResult:
 
     # "not tomorrow, Wednesday morning": drop what was refused, read what is left
     refused_text = " ".join(m[0] for m in _NEGATED_RE.finditer(cleaned))
+    names_refused_day = any(p.search(refused_text) for p, _ in _DAY_PATTERNS + _WEEKDAY_PATTERNS)
     cleaned, negated = _NEGATED_RE.subn(" ", cleaned)
 
     # 7. RTO (check not_ordered before not_wanted)
@@ -582,14 +659,13 @@ def parse(text: str, lang: str = "en") -> ParseResult:
             weekday=weekday,
             slot=slot,
             calendar=calendar,
-            refused_day=len(days) > 1
-            or any(p.search(refused_text) for p, _ in _DAY_PATTERNS + _WEEKDAY_PATTERNS),
+            refused_day=len(days) > 1 or names_refused_day,
             confidence=0.65,
         )
 
     # 10. Confirm yes / no (short replies)
     if negated or is_confirm_no(cleaned):
-        return ParseResult(intent="confirm_no", confidence=0.9)
+        return ParseResult(intent="confirm_no", refused_day=names_refused_day, confidence=0.9)
     return ParseResult(intent="unclear", confidence=0.0)
 
 
@@ -597,7 +673,7 @@ def is_confirm_yes(text: str) -> bool:
     if not text or is_confirm_no(text):
         return False
     text = re.sub("[👍👌✅][\U0001f3fb-\U0001f3ff\ufe0f]*", " ok ", text)
-    return bool(_CONFIRM_YES_RE.search(text.strip()))
+    return bool(_CONFIRM_YES_RE.search(text.strip())) or _is_worded_yes(text)
 
 
 def is_yes_naming_a_slot(text: str) -> bool:
@@ -611,14 +687,21 @@ def is_yes_naming_a_slot(text: str) -> bool:
 
 # A longer yes: it must open with a plain yes and carry no doubt, question or other wish.
 _OPENS_WITH_YES_RE = re.compile(
-    r"^\W*(?:yes|yep|yeah|yup|aamaa?m?|haan|haa|ji\s+haan|हाँ|हां|जी\s+हाँ|जी\s+हां|ஆம்|ஆமா|ஆமாம்|ஆமாங்க)(?![\w\u0900-\u097f])",
+    r"^\W*(?:yes|yep|yeah|yup|yea|ya|sure|correct|"
+    r"aamaa?m?|haan|haa|ha(?!\W+ha\b)|haanji|hanji|ji|sahi(?:\s+hai)?|bilkul|theek\s+hai|seri|sari|"
+    r"हाँ|हां|हाँजी|जी|ठीक\s+है|सही\s+है|बिल्?कुल|"
+    r"ஆம்|ஆமா|ஆமாம்|ஆமாங்க|சரி|சரிங்க|கண்டிப்பாக?|நிச்சயமாக?)(?![\w\u0900-\u097f\u0b80-\u0bff])",
     re.IGNORECASE,
 )
 _DOUBT_RE = re.compile(
     r"[?]|n't\b|\b(?:but|not|no|never|wait|cancel|later|change|instead|unless|only\s+if|if|who|why|"
-    r"what|when(?!\s+(?:he|she|they|you|the)\b)|how|which|maybe|lekin|magar|par|nahi|nahin|vend?aa?m|illai?|aanaa?l?|appuram|mat|ruko|baad|badlo|agar|kya|kaun|kab)\b|"
-    r"लेकिन|मगर|नहीं|मत|रुको|रुकिए|बाद|अगर|क्या|कौन|कब|शायद|"
-    r"ஆனால்|வேண்டாம்|இல்லை|பிறகு|அப்புறம்|யார்|எப்போ|ஏன்",
+    r"what|when(?!\s+(?:he|she|they|you|the)\b)|how|which|maybe|lekin|magar|par|nahi|nahin|vend?aa?m|illai?|aanaa?l?|appuram|mat|ruko|baad|badlo|agar|kya|kaun|kab|"
+    r"think|first|until|pehle|pahle|tabhi|warna|varna|shayad|soch\w*|puch\w*|pooch\w*|kyun?|kaise|yosi\w*)\b|"
+    r"लेकिन|मगर|नहीं|मत|रुको|रुकिए|बाद|अगर|क्या|कौन|कब|शायद|पहले|तभी|वरना|सोच|पूछ|क्यों|कैसे|"
+    r"(?<![\u0b80-\u0bff])ஆனா(?:ல்|லும்)?(?![\u0b80-\u0bff])|வேண்டாம்|இல்ல|பிறகு|அப்புறம்|யார்|எப்போ|ஏன்|"
+    # "हाँ, पर आधा नकद" is "yes, but". "घर पर" is "at home".
+    r"(?:[,.;!।]|^\W*(?:हाँ|हां|जी|ठीक\s+है))\W*पर(?![\u0900-\u097f])|"
+    r"மட்டும்|சந்தேக|யோசி|கேட்டு|முதல்ல",
     re.IGNORECASE,
 )
 # Words that only repeat the offer. "Yes, return it" agrees to a return and to nothing else.
@@ -629,7 +712,12 @@ _ECHO = {
     "prepaid": r"(?:send|share|bhejo|bhej\s+do)(?:\s+me)?(?:\s+the)?(?:\s+payment)?\s+link|"
     r"(?:the\s+)?(?:payment\s+)?link\s+(?:bhejo|bhej\s+do|bhejiye)|"
     r"(?:i\s+will\s+|i'll\s+)?pay\s+(?:online|by\s+upi)|switch(?:\s+it)?|लिंक\s+भेज(?:ो|िए|\s+दो)",
-    "rto": r"(?:please\s+)?(?:return|cancel|take)\s+(?:it|the\s+order)(?:\s+back)?|return|cancel|"
+    "rto": r"(?:please\s+)?cancel\s+k(?:a)?r\s*(?:do|dijiye|dein)|वापस\s+भेज\s+दीजिए|"
+    r"(?:कैंसल|कैंसिल|रद्द)\s+कर\s+(?:दो|दीजिए)|"
+    r"wapas\s+(?:le\s+jaiye|bhej\s+dijiye|le\s+lo)|திருப்பி\s+(?:அனுப்பிடுங்க|எடுத்துக்கோங்க)|"
+    r"(?:கேன்சல்|ரத்து)\s+(?:பண்ணுங்க|பண்ணிடுங்க|செய்யுங்க(?:ள்)?)|"
+    r"(?:thiruppi\s+(?:anuppunga|anuppidunga)|cancel\s+(?:pannunga|pannidunga))|"
+    r"(?:please\s+)?(?:return|cancel|take)\s+(?:it|the\s+order)(?:\s+back)?|return|cancel|"
     r"wapas\s+(?:le\s+jao|bhej\s+do|kar\s+do)|वापस\s+(?:ले\s+जा(?:ओ|इए)|भेज\s+दो|कर\s+दो)|"
     r"திருப்பி\s+அனுப்புங்கள்",
     "address_update": r"(?:please\s+)?(?:update\s+(?:it|the\s+address)|"
@@ -657,6 +745,28 @@ def is_yes_repeating_offer(text: str, action_type: str) -> bool:
     return is_confirm_yes(
         re.sub(rf"(?<!\w)(?:{echo})(?!\w)", " ", text.replace("’", "'"), flags=re.IGNORECASE)
     )
+
+
+_BRING_IT_RE = re.compile(
+    r"\b(?:deliver|send|bring|bhej(?:o|na|iye)?|bhijwa\w*|le\s+aao|anupp?unga|konduvaanga)\b|"
+    r"भेज|ले\s*आ(?:ओ|इए)|அனுப்ப?ு?ங்க|கொண்டு\s*வா",
+    re.IGNORECASE,
+)
+_TAKE_BACK_RE = re.compile(
+    r"\b(?:back|return|cancel|wapas|wapis|thiruppi)\b|वापस|வாபஸ்|திருப்பி", re.IGNORECASE
+)
+
+
+def is_yes_repeating_address(text: str, line1: str, landmark: str | None, pincode: str) -> bool:
+    """ "Yes, flat 12 Lake Road is right": a yes once the address we read back is taken out."""
+    own = set(re.findall(r"[^\W_]+", f"{line1} {landmark or ''} {pincode} pincode near".lower()))
+    rest = re.sub(r"[^\W_]+", lambda m: "" if m[0].lower() in own else m[0], text)
+    return bool(_OPENS_WITH_YES_RE.search(rest)) and is_confirm_yes(rest)
+
+
+def wants_it_brought(text: str) -> bool:
+    """ "Haan bhej do" to "shall we return it?" may mean "yes, send it to me"."""
+    return bool(_BRING_IT_RE.search(text)) and not _TAKE_BACK_RE.search(text)
 
 
 def is_confirm_no(text: str) -> bool:

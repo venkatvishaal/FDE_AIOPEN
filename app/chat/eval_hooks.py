@@ -346,5 +346,7 @@ def _turn(chat: _Chat, chat_id: str, text: str, desk_holds: bool) -> list[str]:
         i["status"] == "confirmed" and i["action"]["type"] == "reattempt"
         for i in _past(chat, chat_id)
     )
-    text = confirmed_text(agent.language, action, slot_booked=booked, **_facts(agent))
+    text = confirmed_text(
+        agent.language, action, slot_booked=booked, slot_offer=agent.slot_offer, **_facts(agent)
+    )
     return [text or replies[0]]

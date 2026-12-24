@@ -78,12 +78,18 @@ _CONFIRMED_KEYS = {
 
 
 def confirmed_text(
-    lang: str, action: dict[str, Any], *, slot_booked: bool, **facts: Any
+    lang: str,
+    action: dict[str, Any],
+    *,
+    slot_booked: bool,
+    slot_offer: dict[str, Any] | None = None,
+    **facts: Any,
 ) -> str | None:
     """What the customer hears once the TMS has accepted the action. None for an opt-out.
 
     A fixed address or payment does not bring the parcel back by itself, so it ends with a
-    question about the day, unless a slot is booked already.
+    question about the day, unless a slot is booked already. A slot that came with the address is
+    read back by name.
     """
     key = _CONFIRMED_KEYS.get(action["type"])
     if key is None:
@@ -97,5 +103,11 @@ def confirmed_text(
         and not slot_booked
         and brand_allows(facts.get("brand"), "reattempt")
     ):
+        if slot_offer:
+            offered = {
+                "date": date_label(lang, str(slot_offer["date"])),
+                "slot": slot_label(lang, str(slot_offer["slot"])),
+            }
+            return f"{text} {render_safe(lang, 'confirm_reattempt', **facts | offered)}"
         text += " " + load_messages(lang)["ask_slot_next"]
     return text

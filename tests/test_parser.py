@@ -145,3 +145,34 @@ def test_refused_day_is_not_booked(
 )
 def test_angry_message_with_a_day_and_slot_is_a_booking(text: str, intent: str) -> None:
     assert parse(text).intent == intent
+
+
+@pytest.mark.parametrize(
+    ("text", "intent"),
+    [
+        ("எனக்கு வேண்டாம், திருப்பி அனுப்பிடுங்க", "rto_not_wanted"),
+        ("திருப்பி அனுப்பி விடுங்கள்", "rto_not_wanted"),
+        ("திருப்பி அனுப்புங்கள்", "rto_not_wanted"),
+        ("enakku vendam, thiruppi anuppidunga", "rto_not_wanted"),
+        ("திருப்பி அனுப்ப வேண்டாம்", "confirm_no"),
+        ("எனக்கு மெசேஜ் வேண்டாம்", "opt_out"),
+        ("ஜிபே பண்ணலாமா?", "prepaid"),
+        ("கூகுள் பே இருக்கு", "prepaid"),
+        ("போன்பே பண்றேன்", "prepaid"),
+        ("பேடிஎம் ஓகேவா", "prepaid"),
+        ("जीपे कर दूँ?", "prepaid"),
+        ("गूगल पे चलेगा?", "prepaid"),
+        ("फोनपे से दे दूँ", "prepaid"),
+        ("google pay chalega?", "prepaid"),
+        ("போன் பேசுங்க", "unclear"),
+        ("फोन पे बात करो", "unclear"),
+        ("phone pe baat karo", "unclear"),
+    ],
+)
+def test_everyday_return_and_payment_words(text: str, intent: str) -> None:
+    assert parse(text).intent == intent
+
+
+def test_refusing_one_slot_in_tamil_still_asks_for_the_other() -> None:
+    res = parse("காலை வேண்டாம், மாலை")
+    assert (res.intent, res.slot) == ("reattempt", "evening")

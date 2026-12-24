@@ -8,7 +8,7 @@ import pytest
 
 from app.agent.address import parse_address
 from app.agent.language import customer_language
-from app.agent.parser import parse
+from app.agent.parser import is_confirm_yes, parse
 from app.agent.state import AgentState, handle_turn
 from app.clock import IST
 
@@ -97,3 +97,136 @@ def test_stop_reply_is_not_limited_to_one_order(lang: str) -> None:
     (reply,) = handle_turn(conv, "STOP", NOW)
     assert not any(word in reply for word in ("order", "ऑर्डर", "ஆர்டர்"))
     assert handle_turn(conv, "tomorrow evening", NOW) == []
+
+
+def test_the_wording_from_the_24_december_review() -> None:
+    address = (
+        "address galat hai, House 45, MG Road, Shiv Mandir ke paas, 400034 aur kal shaam ko bhejna"
+    )
+    conv = AgentState(language="hinglish", reason_code="ADDRESS_ISSUE", city="Mumbai")
+    handle_turn(conv, address, NOW)
+    assert conv.pending_action is not None and conv.pending_action["pincode"] == "400034"
+    handle_turn(conv, "haan", NOW)
+    assert conv.slot_offer == {"type": "reattempt", "date": "2026-12-22", "slot": "evening"}
+    assert _after("मुझे मैसेज करना बंद करो").opted_out
+    returned = _after("எனக்கு வேண்டாம், திருப்பி அனுப்பிடுங்க", "ஆமா")
+    assert returned.actions_executed == [{"type": "rto", "reason": "not_wanted"}]
+    assert _after("ஜிபே பண்ணலாமா?", "ஆமாம்").actions_executed == [{"type": "prepaid"}]
+
+
+def test_an_old_yes_does_not_replace_a_slot_the_desk_booked() -> None:
+    conv = AgentState(language="en", reason_code="ADDRESS_ISSUE", state="resolved")
+    conv.slot_offer = {"type": "reattempt", "date": "2026-12-22", "slot": "evening"}
+    booked = {"type": "reattempt", "date": "2026-12-23", "slot": "morning"}
+    conv.past = [
+        {"action": {"type": "address_update"}, "status": "confirmed"},
+        {"action": booked, "status": "confirmed"},
+    ]
+    handle_turn(conv, "yes", NOW)
+    assert (conv.state, conv.actions_executed) == ("resolved", [])
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "yess thats correct sir",
+        "yeah this is the right address",
+        "ok done, go ahead please",
+        "sure, please call me before coming",
+        "okkk bro perfect",
+        "haanji ekdum sahi",
+        "ha bhaiya kr do",
+        "ji wahi address hai",
+        "haan theek rahega, phone karke aana",
+        "जी हाँ, बिल्कुल सही है भैया",
+        "हाँ जी यही पता है",
+        "ठीक है भाई, कर दीजिए",
+        "हाँ, आने से पहले कॉल कर देना",
+        "ஆமாங்க, இதுதான் சரி",
+        "சரிங்க பண்ணிடுங்க",
+        "ஆமா அதான் அட்ரஸ்",
+        "aama idhuthaan correct",
+        "ji pata sahi hai, update kar do",
+        "हाँ जी, सब सही है",
+        "seri anna, pannidunga",
+    ],
+)
+def test_a_natural_yes(text: str) -> None:
+    assert is_confirm_yes(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "yes but the flat is on the 3rd floor",
+        "yes if you give a discount",
+        "ok wait",
+        "ya what",
+        "yes is it free?",
+        "sure, tell me the charges first",
+        "yeah right, like last time",
+        "ok address do",
+        "haan address sahi karo",
+        "haan lekin kal nahi",
+        "ha dekhte hai",
+        "ji sochke batata hoon",
+        "ya to kal ya parso",
+        "हाँ पर अभी नहीं",
+        "जी नहीं",
+        "ठीक है सोचकर बताता हूँ",
+        "ஆமா ஆனா இப்போ வேண்டாம்",
+        "சரி யோசிச்சு சொல்றேன்",
+        "seri aana innaikku mudiyadhu",
+        "haan mat karo",
+        "yes, don't",
+        "yes is it right",
+        "ha ha ok",
+    ],
+)
+def test_a_hedged_yes_never_counts(text: str) -> None:
+    assert not is_confirm_yes(text)
+
+
+@pytest.mark.parametrize("reply", ["haan bhej do", "yes send it", "हाँ भेज दो", "சரி அனுப்புங்க"])
+def test_a_yes_that_may_mean_bring_it_does_not_return_the_parcel(reply: str) -> None:
+    assert _after("I don't want it, return it", reply).actions_executed == []
+
+
+@pytest.mark.parametrize(
+    "reply", ["ha cancel kr do", "haan wapas bhej do", "हाँ वापस भेज दीजिए", "ஆமா திருப்பி அனுப்பிடுங்க"]
+)
+def test_a_yes_that_names_the_return_does_return_it(reply: str) -> None:
+    conv = _after("I don't want it, return it", reply)
+    assert conv.actions_executed == [{"type": "rto", "reason": "not_wanted"}]
+
+
+@pytest.mark.parametrize(
+    ("reply", "books"),
+    [
+        ("yes, 12 Lake Road is right", True),
+        ("haan Flat 12 Lake Road sahi hai", True),
+        ("yes but it is flat 14", False),
+        ("yes flat 14 Lake Road", False),  # another number
+        ("yes, Lake Road near the temple", False),
+        ("ok, address do", False),
+    ],
+)
+def test_a_yes_that_repeats_the_address(reply: str, books: bool) -> None:
+    conv = AgentState(language="en", reason_code="ADDRESS_ISSUE", city="Mumbai")
+    for text in ("Address wrong. Flat 12, Lake Road, near City Mall, 400013", reply):
+        handle_turn(conv, text, NOW)
+    assert [a["pincode"] for a in conv.actions_executed] == (["400013"] if books else [])
+
+
+@pytest.mark.parametrize("reply", ["हाँ, पर आधा नकद दूँगा", "हाँ पर अभी पैसे नहीं", "சரி ஆனா பாதி பணம் தரேன்"])
+def test_yes_but_is_not_booked_even_if_the_model_agrees(reply: str) -> None:
+    from app.llm.cache import MemoryLLMCache
+    from app.llm.client import LLMClient
+
+    said = '{"intent":"prepaid","language":"hi","confidence":0.9}'
+    llm = LLMClient(
+        provider="gemini", cache=MemoryLLMCache(), transport_fn=lambda _s, _p: (said, 1, 1)
+    )
+    conv = _after("I will pay online")
+    handle_turn(conv, reply, NOW, llm_client=llm)
+    assert conv.actions_executed == []

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from datetime import datetime
 
+import pytest
+
 from app.agent.state import AgentState, handle_turn
 from app.clock import IST, freeze
 from app.tms.fake import FakeTMS
@@ -48,3 +50,21 @@ def test_t1_normal_reattempt_flow() -> None:
         e for e in tms.get_shipment("DLVT1")["timeline"] if e["event"] == "REATTEMPT_SCHEDULED"
     ]
     assert len(bookings) == 1
+
+
+@pytest.mark.parametrize(
+    ("turns", "booked"),
+    [
+        (["tomorrow morning", "no", "evening then", "yes"], ("2026-12-22", "evening")),
+        (["parso subah", "nahi", "shaam ko", "haan"], ("2026-12-23", "evening")),
+        (["tomorrow morning", "no", "wednesday evening", "yes"], ("2026-12-23", "evening")),
+        (["tomorrow morning", "not tomorrow", "evening", "yes"], None),  # the day was refused
+        (["कल सुबह", "कल नहीं", "शाम को", "हाँ"], None),
+    ],
+)
+def test_a_plain_no_keeps_the_day(turns: list[str], booked: tuple[str, str] | None) -> None:
+    conv = AgentState(language="en", reason_code="CUSTOMER_NOT_REACHABLE")
+    for text in turns:
+        handle_turn(conv, text, datetime(2026, 12, 21, 11, 0, tzinfo=IST))
+    got = [(a["date"], a["slot"]) for a in conv.actions_executed]
+    assert got == ([booked] if booked else [])

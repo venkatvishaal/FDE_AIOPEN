@@ -207,3 +207,39 @@ def test_short_address_without_street_words_is_not_a_pincode_reply() -> None:
 def test_pincode_reply_is_still_pincode_only(text: str) -> None:
     parsed = parse_address(text)
     assert parsed is not None and parsed.is_pincode_only and parsed.pincode == "411021"
+
+
+@pytest.mark.parametrize(
+    ("text", "line1", "landmark"),
+    [
+        (
+            "address galat hai, House 45, MG Road, Shiv Mandir ke paas, 400034 aur kal shaam aana",
+            "House 45, MG Road",
+            "Shiv Mandir",
+        ),
+        (
+            "Wrong address, Flat 5, Lake Road, near City Mall, 400034 and come tomorrow at 5 pm",
+            "Flat 5, Lake Road",
+            "City Mall",
+        ),
+        (
+            "पता गलत है, मकान 45, एमजी रोड, शिव मंदिर के पास, 400034 और कल शाम को भेजना",
+            "मकान 45, एमजी रोड",
+            "शिव मंदिर",
+        ),
+        (
+            "முகவரி தவறு, வீடு 45, காந்தி தெரு, SBI ATM அருகில், 400034 நாளை மாலை வாங்க",
+            "வீடு 45, காந்தி தெரு",
+            "SBI ATM",
+        ),
+    ],
+)
+def test_words_after_the_pincode_are_not_address_text(text: str, line1: str, landmark: str) -> None:
+    parsed = parse_address(text)
+    assert parsed is not None
+    assert (parsed.line1, parsed.landmark, parsed.pincode) == (line1, landmark, "400034")
+
+
+def test_address_text_after_the_pincode_is_not_cut_off() -> None:
+    parsed = parse_address("House 45, 400034 MG Road")
+    assert parsed is not None and parsed.line1 == "House 45, 400034 MG Road"
