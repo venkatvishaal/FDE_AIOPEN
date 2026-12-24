@@ -1,50 +1,106 @@
 {% extends "base.html" %}
 {% block title %}Dellivery NDR desk{% endblock %}
-{% block content %}
-<div class="panel-box">
-  <h1>Dellivery NDR rescue desk</h1>
-  <p class="muted" style="margin:0 0 16px;">
-    When a cash-on-delivery parcel is not delivered, we chat with the customer in English, Hindi,
-    Hinglish or Tamil and book the fix with the courier once.
-  </p>
-  <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:center;">
-    <a class="btn" href="/desk">Open the desk (sample data)</a>
-    <a class="btn btn-outline" href="/try-chat">Try a customer chat</a>
-    <form method="post" action="/try-call"><button class="btn btn-outline" type="submit">Try a voice call</button></form>
+{% block head %}<meta name="description" content="Dellivery chats with customers in English, Hindi, Hinglish and Tamil after a failed cash-on-delivery attempt, and books the fix with the courier once.">{% endblock %}
+{% set languages = {"en": "English", "hi": "Hindi", "hinglish": "Hinglish", "ta": "Tamil"} %}
+{% block body %}
+<header class="site-bar">
+  <div class="site-bar-inner landing">
+    <a class="site-name" href="/">Dellivery NDR desk</a>
   </div>
-  {% if notice %}<p role="alert" style="margin:12px 0 0;">{{ notice }}</p>{% endif %}
-  <p class="meta" style="margin:8px 0 0;">
-    The call rings on the chat page in your browser. No phone rings. Turn your sound on and answer with the number keys.
-  </p>
-  {% if judge_password %}
-  <p style="margin:12px 0 0;">
-    Desk login for judges: username <strong>judge</strong>, password <strong>{{ judge_password }}</strong>
-  </p>
-  {% endif %}
-  <p class="meta" style="margin:8px 0 0;">
-    This is a public demo and anyone with the desk login can read the chats. Do not type real personal details.
-  </p>
-</div>
-
-{% if samples %}
-<div class="panel-box">
-  <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px;">
-    <h2 style="margin:0;">Sample NDR chats</h2>
-    <span class="badge">Sample</span>
-  </div>
-  <div style="border-top:1px solid var(--rule);">
-    {% for s in samples %}
-    <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; padding:12px 0; border-bottom:1px solid var(--rule); flex-wrap:wrap;">
+</header>
+<main>
+  <section class="hero">
+    <div class="landing">
       <div>
-        <strong>{{ s.brand }}</strong> &middot; {{ s.item_name or "Parcel" }} &middot;
-        <span class="tabular">INR {{ s.cod_amount }}</span>
-        <span class="badge">Sample</span>
-        <div class="meta">{{ s.language }} &middot; {{ s.reason_code }} &middot; Attempt {{ s.attempt_no }}</div>
+        <h1>Missed the parcel?<br>Fix it in one chat.</h1>
+        <p class="hero-lead">
+          When a cash-on-delivery parcel is not delivered, we message the customer in their own
+          language, agree on a new time or address, and book it with the courier once.
+        </p>
+        <div class="hero-actions">
+          <a class="btn" href="/try-chat">Try a customer chat</a>
+          <a class="btn btn-outline" href="/desk">Open the desk (sample data)</a>
+          <form method="post" action="/try-call"><button class="btn btn-outline" type="submit">Try a voice call</button></form>
+        </div>
+        {% if notice %}<p role="alert" class="alert-error">{{ notice }}</p>{% endif %}
+        <p class="meta">
+          The call rings on the chat page in your browser. No phone rings. Turn your sound on and
+          answer with the number keys.
+        </p>
+        {% if judge_password %}
+        <p class="meta">
+          Desk login for judges: username <strong>judge</strong>, password <strong>{{ judge_password }}</strong>
+        </p>
+        {% endif %}
       </div>
-      <a class="btn btn-outline" href="/c/{{ s.token }}">Open chat</a>
+
+      <div class="label hero-label" role="img" aria-label="Sample: a Wakefit parcel that was not delivered. The customer asks in Hinglish for tomorrow morning and the new delivery is booked.">
+        <div class="label-main">
+          <h2>Wakefit</h2>
+          <p class="muted">Memory foam pillow</p>
+          <p class="label-facts"><span class="badge badge-returned">Not delivered</span><span class="badge badge-sample">Sample</span></p>
+        </div>
+        <div class="label-stub"><span class="meta">AWB</span><span class="label-awb">1521</span></div>
+        <div class="hero-chat">
+          <div class="bubble bubble-bot">Aapka order aaj deliver nahi ho paya. Kab bhejein?</div>
+          <div class="bubble bubble-customer">kal subah</div>
+          <div class="booked"><span class="badge badge-rescued">Booked</span> Tomorrow, morning</div>
+        </div>
+      </div>
     </div>
-    {% endfor %}
+  </section>
+
+  <div class="landing">
+    <section class="section">
+      <h2>Customers answer the way they speak</h2>
+      <p>“Tomorrow morning” books the same slot in every one of these.</p>
+      <ul class="voices">
+        <li><span>tomorrow morning</span>English</li>
+        <li><span lang="hi">कल सुबह</span>Hindi</li>
+        <li><span lang="hi-Latn">kal subah</span>Hinglish</li>
+        <li><span lang="ta">நாளை காலை</span>Tamil</li>
+      </ul>
+    </section>
+
+    <section class="section">
+      <h2>From failed attempt to new booking</h2>
+      <ol class="steps">
+        <li><h3>The courier reports a miss</h3><p>The desk picks up the failed delivery and messages the customer with the brand, item and amount.</p></li>
+        <li><h3>The customer picks the fix</h3><p>A new time, a corrected address, paying online or a return. We read it back and wait for a yes.</p></li>
+        <li><h3>The courier gets it once</h3><p>Fixed rules check every request before it is sent. If a chat needs a person, the desk team takes over.</p></li>
+      </ol>
+    </section>
+
+    {% if samples %}
+    <section class="section">
+      <h2>Open a sample chat</h2>
+      <p>Reply as the customer would. These are sample parcels, so nothing real is booked.</p>
+      <ul class="sample-list">
+        {% for s in samples %}
+        <li>
+          <div><strong>{{ s.brand }}</strong> <span class="badge badge-sample">Sample</span><br>{{ s.item_name or "Parcel" }}, <span class="tabular">₹{{ s.cod_amount }}</span></div>
+          <div class="meta">{{ s.reason_code | replace("COD_", "CASH_") | replace("_", " ") | capitalize }}<br>{{ languages.get(s.language, s.language) }}, attempt {{ s.attempt_no }}</div>
+          <a class="btn btn-outline" href="/c/{{ s.token }}" aria-label="Open the {{ s.brand }} chat in {{ languages.get(s.language, s.language) }}">Open chat</a>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+
+    <section class="section">
+      <h2>Safe for the person answering</h2>
+      <ul class="safety">
+        <li><h3>No OTP, card details or fees</h3><p>We never ask for them, and every first message says so.</p></li>
+        <li><h3>STOP means stop</h3><p>One word ends all messages to that customer.</p></li>
+        <li><h3>Address changes are checked</h3><p>Moving a parcel to another region needs an extra question answered first.</p></li>
+        <li><h3>Every action has a receipt</h3><p>The desk can see what the customer said, how it was read and what was sent.</p></li>
+      </ul>
+    </section>
   </div>
-</div>
-{% endif %}
+</main>
+<footer class="site-foot">
+  <div class="landing meta">
+    <p>This is a public demo and anyone with the desk login can read the chats. Do not type real personal details.</p>
+  </div>
+</footer>
 {% endblock %}
