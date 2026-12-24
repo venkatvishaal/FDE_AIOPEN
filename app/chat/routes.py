@@ -221,7 +221,10 @@ def landing_page(request: Request) -> HTMLResponse:
     return templates.TemplateResponse(
         request=request,
         name="landing.html",
-        context={"samples": samples, "judge_password": get_settings().JUDGE_PASSWORD},
+        context={
+            "samples": samples,
+            "judge_password": get_settings().DESK_LOGIN and get_settings().JUDGE_PASSWORD,
+        },
     )
 
 

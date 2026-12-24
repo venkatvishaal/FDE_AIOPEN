@@ -44,6 +44,8 @@ class Settings(BaseSettings):
     LLM_DAILY_CALL_CAP: int = 200  # per model
 
     # Desk console login
+    # Off lets anyone with the link read and act on the desk. For testing only.
+    DESK_LOGIN: bool = True
     DESK_USER: str = "desk"
     DESK_PASSWORD: str = ""
     # One login per desk agent, as JSON: {"asha": "password"}. Takeover locks need this.

@@ -67,6 +67,8 @@ def require_desk_auth(
     credentials: Annotated[HTTPBasicCredentials | None, Depends(security)],
 ) -> str:
     """Verify HTTP Basic credentials in constant time with per-IP lockout."""
+    if not get_settings().DESK_LOGIN:
+        return "guest"
     ip = _client_ip(request)
     if auth_limiter.is_locked(ip):
         raise HTTPException(status_code=429, detail="Too many failed login attempts")

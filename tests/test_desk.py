@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.clock import IST, freeze
@@ -371,3 +372,20 @@ def test_a_test_chat_cannot_be_acted_on_with_our_key(monkeypatch: Any) -> None:
     assert response.status_code == 409
     assert state["enqueued"] == []
     assert "Test chat" in page and "Mark RTO" not in page
+
+
+@pytest.mark.parametrize(("login", "status"), [("1", 401), ("0", 200)])
+def test_the_desk_login_can_be_switched_off(monkeypatch: Any, login: str, status: int) -> None:
+    state = _setup_desk_env(monkeypatch)
+    monkeypatch.setenv("DESK_LOGIN", login)
+    monkeypatch.setenv("JUDGE_PASSWORD", "judge-pass-1")
+    from app.config import get_settings
+    from app.main import app
+
+    get_settings.cache_clear()
+    with TestClient(app) as client:
+        url = "/desk/api/conversations/conv-d1"
+        assert client.get(url).status_code == status
+        assert client.post(f"{url}/takeover").status_code == status
+        assert ("judge-pass-1" in client.get("/").text) is (login == "1")
+    assert state["conv"]["lock_by"] == ("guest" if login == "0" else None)
