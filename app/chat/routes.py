@@ -26,15 +26,19 @@ from app.chat.channel import (
 from app.clock import IST, now_ist
 from app.config import get_settings
 from app.db.repo import (
+    RING_TIME,
     end_ring,
     get_conversation_by_token,
     get_pii,
     get_random_sample_token,
     list_messages,
     list_sample_previews,
+    list_unused_sample_tokens,
     save_agent_turn,
+    start_call,
     start_conversation,
 )
+from app.desk.auth import _client_ip
 from app.llm.cache import PostgresLLMCache
 from app.llm.client import LLMClient
 from app.outbox.queue import ActionConflict, enqueue, past_actions
@@ -85,6 +89,8 @@ class TokenRateLimiter:
 chat_rate_limiter = TokenRateLimiter()
 # The open page polls every 5 s; that must not use up the customer's 20 messages.
 chat_poll_limiter = TokenRateLimiter(limit=60)
+# "Try a voice call" on the public landing page, per visitor address.
+try_call_limiter = TokenRateLimiter(limit=10, window=600.0)
 
 
 def _enforce_rate_limit(token: str) -> None:
@@ -109,9 +115,15 @@ class ThreadResponse(BaseModel):
     ringing: bool = False
 
 
+class PendingSlot(BaseModel):
+    date: str
+    slot: str
+
+
 class MessagesResponse(BaseModel):
     messages: list[MessageOut]
     state: str | None = None  # after this message; None if the agent did not handle it
+    pending: PendingSlot | None = None  # the slot waiting for a yes, for the call recording
 
 
 class CallIn(BaseModel):
@@ -212,8 +224,7 @@ def _load_agent(conv: dict[str, Any], history: list[dict[str, Any]]) -> AgentSta
     )
 
 
-@router.get("/", response_class=HTMLResponse)
-def landing_page(request: Request) -> HTMLResponse:
+def _landing(request: Request, notice: str | None = None, status_code: int = 200) -> HTMLResponse:
     try:
         samples = list_sample_previews(limit=6)
     except Exception:
@@ -224,8 +235,15 @@ def landing_page(request: Request) -> HTMLResponse:
         context={
             "samples": samples,
             "judge_password": get_settings().DESK_LOGIN and get_settings().JUDGE_PASSWORD,
+            "notice": notice,
         },
+        status_code=status_code,
     )
+
+
+@router.get("/", response_class=HTMLResponse)
+def landing_page(request: Request) -> HTMLResponse:
+    return _landing(request)
 
 
 @router.get("/try-chat")
@@ -234,6 +252,23 @@ def try_sample_chat() -> RedirectResponse:
     if not token:
         raise HTTPException(status_code=404, detail="No sample NDRs seeded yet")
     return RedirectResponse(url=f"/c/{token}", status_code=302)
+
+
+@router.post("/try-call", response_model=None)
+def try_voice_call(request: Request) -> HTMLResponse | RedirectResponse:
+    """Ring an unused sample chat and open its page."""
+    if not try_call_limiter.allow(_client_ip(request)):
+        return _landing(request, "That was a lot of calls. Please try again in 10 minutes.", 429)
+    for token in list_unused_sample_tokens():
+        conv = get_conversation_by_token(token)
+        if not conv:
+            continue
+        _ensure_first_message(conv)
+        # Refused if another visitor's call is ringing there already: take the next one.
+        if start_call(conv["id"], "visitor", now_ist() + RING_TIME):
+            audit.append("desk_call", conv["id"], actor="visitor")
+            return RedirectResponse(url=f"/c/{token}", status_code=303)
+    return _landing(request, "All sample chats are in use. Please try again in a few minutes.", 503)
 
 
 @router.get("/c/{token}", response_class=HTMLResponse)
@@ -250,6 +285,7 @@ def chat_page(request: Request, token: str) -> HTMLResponse:
             "conv": conv,
             "messages": messages,
             "ui": load_messages(conv["language"]),
+            "ringing": _is_ringing(conv, now_ist()),
         },
     )
 
@@ -391,4 +427,11 @@ def post_customer_message(token: str, body: MessageIn) -> MessagesResponse:
                 return MessagesResponse(messages=[])
 
     sent = [send_bot_message(conv["id"], reply) for reply in replies]
-    return MessagesResponse(messages=[_serialize_message(m) for m in sent], state=agent.state)
+    waiting = agent.pending_action if agent.state == "awaiting_confirm" else None
+    return MessagesResponse(
+        messages=[_serialize_message(m) for m in sent],
+        state=agent.state,
+        pending=PendingSlot(date=waiting["date"], slot=waiting["slot"])
+        if waiting and waiting["type"] == "reattempt"
+        else None,
+    )

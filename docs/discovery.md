@@ -48,7 +48,7 @@ The first two can only be proven with live deliveries. The pilot build measures 
 - English, Hindi, Hinglish and Tamil, following the language the customer writes in
 - New slot, corrected address after a pincode check, switch to prepaid, return, opt-out
 - One confirmed action per shipment, written to the TMS once, even when the TMS loses its reply
-- One reminder, then the desk, which can start a voice call in the customer's chat page
+- One reminder, then the desk. At that point the customer gets one automatic voice call in the chat page, which each brand can switch off, and the desk can start another
 - Desk screen: live list, filters, chat, timeline, takeover and metrics
 - Settings per brand: tone, allowed actions and languages
 

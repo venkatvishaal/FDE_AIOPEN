@@ -10,7 +10,12 @@
   <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:center;">
     <a class="btn" href="/desk">Open the desk (sample data)</a>
     <a class="btn btn-outline" href="/try-chat">Try a customer chat</a>
+    <form method="post" action="/try-call"><button class="btn btn-outline" type="submit">Try a voice call</button></form>
   </div>
+  {% if notice %}<p role="alert" style="margin:12px 0 0;">{{ notice }}</p>{% endif %}
+  <p class="meta" style="margin:8px 0 0;">
+    The call rings on the chat page in your browser. No phone rings. Turn your sound on and answer with the number keys.
+  </p>
   {% if judge_password %}
   <p style="margin:12px 0 0;">
     Desk login for judges: username <strong>judge</strong>, password <strong>{{ judge_password }}</strong>

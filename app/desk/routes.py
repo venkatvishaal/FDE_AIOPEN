@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from app.clock import IST, now_ist
 from app.db.conn import get_conn
-from app.db.repo import TEST_TENANT, add_message, list_messages, start_call
+from app.db.repo import RING_TIME, TEST_TENANT, add_message, list_messages, start_call
 from app.desk.auth import require_desk_auth
 from app.desk.locks import compute_lock_update, holds_lock
 from app.desk.metrics import Metrics, load_metrics
@@ -30,7 +30,6 @@ templates = Jinja2Templates(directory="app/templates")
 router = APIRouter()
 
 PAGE_SIZE = 50
-RING_TIME = timedelta(minutes=2)
 
 DeskUser = Annotated[str, Depends(require_desk_auth)]
 

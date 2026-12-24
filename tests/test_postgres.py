@@ -9,6 +9,7 @@ import os
 import time
 import uuid
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -812,3 +813,121 @@ def test_migration_007_can_run_twice() -> None:
         ("auto_called_at", "YES"),
         ("created_by", "YES"),
     ]
+
+
+def _silent_chat(reminded_ago: timedelta = timedelta(hours=1), *, sample: bool = False) -> str:
+    """A chat the desk got because nobody replied. Returns the NDR id."""
+    ndr_id, awb = _ids()
+    repo.upsert_ndr_batch([_event(ndr_id, awb)])
+    repo.start_conversation(str(_chat(ndr_id)["id"]), "Hello")
+    with get_conn() as conn:
+        conn.execute("UPDATE ndr SET is_sample = %s WHERE ndr_id = %s", (sample, ndr_id))
+        conn.execute(
+            "UPDATE conversation SET state = 'desk', owner = 'desk', outcome = 'no_reply', "
+            "reminded_at = %s WHERE ndr_id = %s",
+            (NOON - reminded_ago, ndr_id),
+        )
+    return ndr_id
+
+
+NOON = datetime(2026, 12, 23, 12, 0, tzinfo=IST)
+
+
+def _is_called(ndr_id: str, now: datetime = NOON) -> bool:
+    """Runs ticks until no call is left, so chats of other tests cannot fill the 50 of one tick."""
+    before = _chat(ndr_id)["auto_called_at"]
+    with freeze(now):
+        while run_tick()["called"]:
+            pass
+    return bool(_chat(ndr_id)["auto_called_at"] != before)
+
+
+def test_a_silent_customer_is_called_once_and_stays_with_the_desk() -> None:
+    ndr_id = _silent_chat()
+    assert not _is_called(ndr_id, NOON.replace(hour=8, minute=59))
+    assert not _is_called(ndr_id, NOON.replace(hour=21))
+    assert _is_called(ndr_id)
+    row = _chat(ndr_id)
+    assert (row["state"], row["outcome"], row["auto_called_at"]) == ("desk", "no_reply", NOON)
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT event, actor FROM audit_log WHERE ref = %s", (str(row["id"]),)
+        ).fetchall()
+    assert [(r["event"], r["actor"]) for r in rows] == [("desk_call", "auto")]
+    assert not _is_called(ndr_id, NOON + timedelta(hours=1))  # unanswered: no second call
+    with freeze(NOON + timedelta(hours=1)):  # the desk still can
+        assert repo.start_call(str(row["id"]), "asha", NOON + timedelta(hours=2))
+    assert _chat(ndr_id)["auto_called_at"] == NOON
+
+
+def test_two_ticks_at_the_same_time_ring_once() -> None:
+    conv_id = str(_chat(_silent_chat())["id"])
+    until = now_ist() + timedelta(minutes=2)
+    with ThreadPoolExecutor(8) as pool:
+        rung = pool.map(lambda _: repo.start_call(conv_id, "auto", until, automatic=True), range(8))
+    assert sorted(rung) == [False] * 7 + [True]
+
+
+@pytest.mark.parametrize(
+    "blocked", ["old", "stop", "takeover", "booked", "sending", "customer_wrote", "closed"]
+)
+def test_no_automatic_call_for(blocked: str) -> None:
+    ndr_id = _silent_chat(timedelta(hours=24 if blocked == "old" else 1))
+    row = _chat(ndr_id)
+    conv_id = str(row["id"])
+    if blocked == "stop":
+        with get_conn() as conn:
+            conn.execute(
+                "INSERT INTO opt_out (phone_hash, created_at) "
+                "SELECT phone_hash, now() FROM pii_vault WHERE ndr_id = %s",
+                (ndr_id,),
+            )
+        assert not repo.start_call(conv_id, "asha", now_ist() + timedelta(minutes=2))
+    elif blocked == "takeover":
+        assert _set_lock_db(conv_id, "asha", "desk", "asha", NOON + timedelta(minutes=5))
+    elif blocked in {"booked", "sending"}:
+        with get_conn() as conn:
+            awb = conn.execute("SELECT awb FROM ndr WHERE ndr_id = %s", (ndr_id,)).fetchone()
+        assert awb is not None
+        enqueue(conv_id, {"ndr_id": ndr_id, "awb": awb["awb"]}, BOOKING)
+        if blocked == "booked":
+            process_once(client=FakeTMS())
+            with get_conn() as conn:
+                conn.execute(
+                    "UPDATE conversation SET state = 'desk', outcome = 'no_reply' WHERE id = %s",
+                    (conv_id,),
+                )
+    elif blocked == "customer_wrote":
+        repo.add_message(conv_id, "in", "customer", "Hi")
+    elif blocked == "closed":
+        with get_conn() as conn:
+            conn.execute("UPDATE ndr SET status = 'closed' WHERE ndr_id = %s", (ndr_id,))
+    assert not _is_called(ndr_id)
+
+
+def test_a_new_attempt_or_a_demo_reset_allows_a_new_call() -> None:
+    again = _silent_chat()
+    assert _is_called(again)
+    with get_conn() as conn:
+        awb = conn.execute("SELECT awb FROM ndr WHERE ndr_id = %s", (again,)).fetchone()
+        conn.execute(
+            "UPDATE conversation SET state = 'resolved', outcome = 'booked' WHERE ndr_id = %s",
+            (again,),
+        )
+    assert awb is not None
+    repo.upsert_ndr_batch([_event(again, awb["awb"], attempt_no=2)])
+    assert (_chat(again)["state"], _chat(again)["auto_called_at"]) == ("new", None)
+    sample = _silent_chat(sample=True)
+    assert _is_called(sample)
+    repo.reset_sample_chats()
+    assert (_chat(sample)["state"], _chat(sample)["auto_called_at"]) == ("new", None)
+
+
+def test_a_visitor_can_call_a_silent_sample_and_its_automatic_call_is_kept() -> None:
+    ndr_id = _silent_chat(sample=True)
+    row = _chat(ndr_id)
+    assert row["token"] in repo.list_unused_sample_tokens()
+    assert repo.start_call(str(row["id"]), "visitor", now_ist() + timedelta(minutes=2))
+    assert _chat(ndr_id)["auto_called_at"] is None
+    repo.add_message(str(row["id"]), "in", "customer", "Hi")
+    assert row["token"] not in repo.list_unused_sample_tokens()

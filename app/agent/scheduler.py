@@ -3,17 +3,24 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from app.agent.replies import first_message, render_safe
 from app.agent.state import OUTCOME_OF_ACTION
-from app.clock import now_ist
+from app.clock import IST, now_ist
 from app.config import get_settings
 from app.db.conn import get_conn
-from app.db.repo import add_message, start_conversation
+from app.db.repo import RING_TIME, add_message, start_call, start_conversation
+from app.policy.brands import brand_config
+from app.security import audit
 
 logger = logging.getLogger(__name__)
+
+CALL_HOURS = range(9, 21)  # IST
+# Older silent chats were never told a call would come, and there are about 2,000 of them.
+CALL_WITHIN = timedelta(hours=24)
+CALLS_PER_TICK = 50
 
 # A chat the desk is not holding right now: a takeover lapses when its lock runs out.
 _BOT_TURN_SQL = "(owner = 'bot' OR lock_until < now())"
@@ -27,7 +34,7 @@ _WAITING_SQL = f"""
 
 
 class PostgresSchedulerStore:
-    """Postgres-backed store for reminder and desk hand-off ticks."""
+    """Postgres-backed store for reminder, desk hand-off and call ticks."""
 
     def list_new(self, limit: int = 50) -> list[dict[str, Any]]:
         with get_conn() as conn:
@@ -138,6 +145,28 @@ class PostgresSchedulerStore:
                     (outcome, conv["id"]),
                 )
 
+    def list_to_call(self, reminded_after: datetime) -> list[dict[str, Any]]:
+        """Silent chats that have not had their automatic call. `start_call` has the last word."""
+        with get_conn() as conn:
+            rows = conn.execute(
+                """
+                SELECT c.id, c.ndr_id, n.brand
+                FROM conversation c
+                JOIN ndr n ON n.ndr_id = c.ndr_id
+                WHERE c.state = 'desk' AND c.outcome = 'no_reply'
+                  AND c.auto_called_at IS NULL AND c.reminded_at > %s
+                ORDER BY c.reminded_at, c.id
+                """,
+                (reminded_after,),
+            ).fetchall()
+        return [{**r, "id": str(r["id"])} for r in rows]
+
+    def ring(self, conv: dict[str, Any], ts: datetime) -> bool:
+        if not start_call(conv["id"], "auto", ts + RING_TIME, automatic=True):
+            return False
+        audit.append("desk_call", conv["id"], actor="auto")
+        return True
+
 
 def _facts(conv: dict[str, Any]) -> dict[str, Any]:
     return {
@@ -175,14 +204,21 @@ def run_tick(
     reminder_after_min: int | None = None,
     handoff_after_min: int | None = None,
 ) -> dict[str, int]:
-    """Contact new customers, remind at most once, or move unanswered chats to desk."""
+    """Contact new customers, remind once, move silent chats to the desk and ring them once."""
     settings = get_settings()
     active_store = store if store is not None else PostgresSchedulerStore()
     ts = now if now is not None else now_ist()
     rem_min = reminder_after_min if reminder_after_min is not None else settings.REMINDER_AFTER_MIN
     hand_min = handoff_after_min if handoff_after_min is not None else settings.HANDOFF_AFTER_MIN
 
-    stats = {"contacted": 0, "reminded": 0, "handed_off": 0, "skipped_opt_out": 0, "settled": 0}
+    stats = {
+        "contacted": 0,
+        "reminded": 0,
+        "handed_off": 0,
+        "skipped_opt_out": 0,
+        "settled": 0,
+        "called": 0,
+    }
 
     for conv in active_store.list_new():
         text = _text(conv, "first_message")
@@ -236,6 +272,22 @@ def run_tick(
                     }
                 )
             )
+
+    if ts.astimezone(IST).hour in CALL_HOURS:
+        for conv in active_store.list_to_call(ts - CALL_WITHIN):
+            if stats["called"] == CALLS_PER_TICK:
+                break
+            if brand_config(conv["brand"]).auto_call and active_store.ring(conv, ts):
+                stats["called"] += 1
+                logger.info(
+                    json.dumps(
+                        {
+                            "event": "scheduler_call",
+                            "conversation_id": conv["id"],
+                            "ndr_id": conv.get("ndr_id"),
+                        }
+                    )
+                )
 
     return stats
 

@@ -165,7 +165,7 @@
     if (!call.open) input.focus();
   });
 
-  // Voice call: the page reads each menu aloud and every key sends its words as a chat message,
+  // Voice call: the page plays a recording of each menu and every key sends its words as a chat message,
   // so the agent, the yes/no question and the rules are the same as in the chat.
   const ui = {{ ui | tojson }};
   const greeting = {{ ui.call_greeting.format(brand=conv.brand, awb_last4=conv.awb_last4) | tojson }};
@@ -177,13 +177,14 @@
   const voiceLang = {{ {"en": "en", "ta": "ta"}.get(conv.language, "hi") | tojson }};
   const synth = window.speechSynthesis;
   synth?.getVoices();  // browsers load the list on the first request
-  let isRinging = false, day;
+  const player = new Audio();
+  let isRinging = false, day, answered;
 
   const say = (label, text = label) => () => tell(text);
-  const pickDay = (label) => () => { day = label; menu(slotMenu, ui.call_ask_slot); };
+  const pickDay = (label) => () => { day = label; menu(slotMenu, ui.call_ask_slot, "slot"); };
   const pickSlot = (label) => () => tell(`${day} ${label}`);  // the day is known only now
   const mainMenu = [
-    ["1", ui.call_time, () => menu(dayMenu, ui.call_ask_day)],
+    ["1", ui.call_time, () => menu(dayMenu, ui.call_ask_day, "day")],
     ["2", ui.call_pay, say(ui.call_pay)],
     ["3", ui.call_return, say(ui.call_return)],
     ["9", ui.call_stop, say(ui.call_stop, "STOP")],
@@ -193,8 +194,19 @@
   const slotMenu = [ui.slot_morning, ui.slot_afternoon, ui.slot_evening].map((s, i) => [`${i + 1}`, s, pickSlot(s)]);
   const yesNoMenu = [["1", ui.call_yes, say(ui.call_yes)], ["2", ui.call_no, say(ui.call_no)]];
 
-  function speak(text) {
-    synth?.cancel();
+  function hush() { player.pause(); synth?.cancel(); }
+
+  // Plays the recording, or lets the browser read the text if there is none.
+  function speak(text, clip) {
+    hush();
+    document.getElementById("call-no-voice").hidden = true;
+    if (!clip) return readAloud(text);
+    player.src = `/static/voice/${voiceLang}/${clip}.mp3`;
+    // AbortError: the customer pressed the next key or hung up.
+    player.play().catch((err) => { if (err.name !== "AbortError") readAloud(text); });
+  }
+
+  function readAloud(text) {
     const voices = (synth?.getVoices() || []).filter((v) => v.lang.toLowerCase().startsWith(voiceLang));
     const voice = voices.find((v) => v.localService) || voices[0];
     document.getElementById("call-no-voice").hidden = Boolean(voice);
@@ -206,7 +218,7 @@
     synth.speak(speech);
   }
 
-  function menu(options, text) {
+  function menu(options, text, clip) {
     callText.textContent = text;
     callKeys.replaceChildren(...options.map(([key, label, act]) => {
       const button = document.createElement("button");
@@ -220,22 +232,27 @@
       return button;
     }));
     (callKeys.firstChild || closeBtn).focus();
-    speak([text, ...options.map(([key, label]) => `${key}, ${label}.`)].join(" "));
+    speak([text, ...options.map(([key, label]) => `${key}, ${label}.`)].join(" "), clip);
   }
 
   async function tell(text) {
-    synth?.cancel();
+    hush();
     if (sendBtn.disabled) return;
     callKeys.querySelectorAll("button").forEach((b) => { b.disabled = true; });
     callText.textContent = typing.textContent;
+    if (!(await answered).ok || !call.open) return;
     const data = await send(text);
     if (!call.open) return;
-    if (!data) return menu(mainMenu, ui.call_failed);
+    if (!data) return menu(mainMenu, ui.call_failed, "retry");
     const reply = data.messages.map((m) => m.text).join(" ");
-    if (data.state === "awaiting_confirm") menu(yesNoMenu, reply);
+    if (data.state === "awaiting_confirm") menu(yesNoMenu, reply, data.pending && confirmClip(data.pending));
     else if (data.state === "awaiting_reply") menu(mainMenu, reply);
-    else menu([], `${reply} ${ui.call_ended}`);
+    else menu([], `${reply} ${ui.call_ended}`, "ended");
   }
+
+  // The recording comes from the booked date itself, so it cannot name another day.
+  const confirmClip = ({ date, slot }) =>
+    `confirm_${["sun", "mon", "tue", "wed", "thu", "fri", "sat"][new Date(date).getUTCDay()]}_${slot}`;
 
   const answer = (answered) => fetch(window.location.pathname + "/call", {
     method: "POST",
@@ -249,24 +266,22 @@
     document.getElementById("call-no-voice").hidden = true;
     callKeys.replaceChildren();
     answerBtn.hidden = false;
-    answerBtn.disabled = false;
     closeBtn.textContent = ui.call_decline;
     call.showModal();
   }
-  function stopRing() { isRinging = false; if (!answerBtn.hidden) call.close(); }
+  function stopRing() { isRinging = false; call.close(); }
 
   answerBtn.addEventListener("click", async () => {
-    answerBtn.disabled = true;
-    const picked = await answer(true);
-    if (!picked.ok) return stopRing();
     isRinging = false;
     answerBtn.hidden = true;
     closeBtn.textContent = ui.call_hang_up;
-    menu(mainMenu, greeting);
+    menu(mainMenu, greeting, "greeting");  // before any wait: phones allow sound only right after a tap
+    answered = answer(true);
+    if (!(await answered).ok) call.close();
   });
   closeBtn.addEventListener("click", () => call.close());
   call.addEventListener("close", () => {
-    synth?.cancel();
+    hush();
     if (isRinging) answer(false);
     isRinging = false;
     input.focus();
@@ -274,5 +289,6 @@
   call.addEventListener("keydown", (e) => {
     callKeys.querySelector(`[data-key="${CSS.escape(e.key)}"]:enabled`)?.click();
   });
+  if ({{ (ringing or false) | tojson }}) ring();
 </script>
 {% endblock %}

@@ -5,7 +5,7 @@ import json
 import logging
 import secrets
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from app.agent.parser import pick_language
@@ -126,7 +126,7 @@ def upsert_ndr_batch(
                     WITH reopened AS (
                         UPDATE conversation c
                         SET state = 'new', owner = 'bot', outcome = NULL, resolved_at = NULL,
-                            reminded_at = NULL, agent_state = NULL
+                            reminded_at = NULL, auto_called_at = NULL, agent_state = NULL
                         FROM ndr n, unnest(%s::text[], %s::int[]) AS e (ndr_id, attempt_no)
                         WHERE n.ndr_id = c.ndr_id AND e.ndr_id = n.ndr_id
                           AND e.attempt_no > n.attempt_no
@@ -218,6 +218,8 @@ def close_missing_ndrs(tenant: str, open_ids: list[str], before: datetime) -> in
     return updated.rowcount
 
 
+RING_TIME = timedelta(minutes=2)
+
 # A chat nobody has written in yet and the bot can still answer.
 _UNUSED_SQL = """
     (c.state IN ('new', 'awaiting_reply') OR (c.state = 'desk' AND c.outcome = 'no_reply'))
@@ -298,8 +300,8 @@ def reset_sample_chats() -> int:
                 """
                 UPDATE conversation
                 SET state = 'new', owner = 'bot', outcome = NULL, resolved_at = NULL,
-                    reminded_at = NULL, agent_state = NULL, lock_by = NULL, lock_until = NULL,
-                    address_changes = 0
+                    reminded_at = NULL, auto_called_at = NULL, agent_state = NULL,
+                    lock_by = NULL, lock_until = NULL, address_changes = 0
                 WHERE id = ANY(%s)
                 """,
                 (ids,),
@@ -321,6 +323,21 @@ def get_random_sample_token() -> str | None:
             """
         ).fetchone()
         return str(row["token"]) if row else None
+
+
+def list_unused_sample_tokens() -> list[str]:
+    """Every sample chat that can still be called, in random order."""
+    with get_conn() as conn:
+        rows = conn.execute(
+            f"""
+            SELECT c.token
+            FROM ndr n
+            JOIN conversation c ON c.ndr_id = n.ndr_id
+            WHERE n.is_sample = true AND {_UNUSED_SQL}
+            ORDER BY random()
+            """
+        ).fetchall()
+        return [str(row["token"]) for row in rows]
 
 
 def list_sample_previews(limit: int = 6) -> list[dict[str, Any]]:
@@ -497,8 +514,12 @@ def save_agent_turn(
     return updated.rowcount == 1
 
 
-def start_call(conversation_id: str, user: str, until: datetime) -> bool:
+def start_call(
+    conversation_id: str, user: str, until: datetime, *, automatic: bool = False
+) -> bool:
     """Ring a customer who has not replied and give the chat back to the bot. False if not allowed.
+
+    An automatic call rings a chat once, only from the desk queue and only with nothing booked.
 
     `agent_state.ringing_until` is the ring; saving any later agent turn drops it.
     """
@@ -510,7 +531,8 @@ def start_call(conversation_id: str, user: str, until: datetime) -> bool:
                 UPDATE conversation c
                 SET owner = 'bot', lock_by = NULL, lock_until = NULL,
                     agent_state = COALESCE(c.agent_state, '{}'::jsonb)
-                                  || jsonb_build_object('ringing_until', %s::text)
+                                  || jsonb_build_object('ringing_until', %s::text),
+                    auto_called_at = CASE WHEN %s THEN %s ELSE c.auto_called_at END
                 WHERE c.id = %s
                   AND (c.state IN ('awaiting_reply', 'awaiting_confirm')
                        OR (c.state = 'desk' AND c.outcome = 'no_reply'))
@@ -523,8 +545,28 @@ def start_call(conversation_id: str, user: str, until: datetime) -> bool:
                               AND (n.status = 'open' OR n.is_sample))
                   AND (SELECT m.author FROM message m WHERE m.conversation_id = c.id
                        ORDER BY m.created_at DESC LIMIT 1) IS DISTINCT FROM 'customer'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM opt_out o JOIN pii_vault p ON p.phone_hash = o.phone_hash
+                      WHERE p.ndr_id = c.ndr_id
+                  )
+                  AND (NOT %s OR (
+                      c.state = 'desk' AND c.auto_called_at IS NULL
+                      AND NOT EXISTS (
+                          SELECT 1 FROM action_intent a WHERE a.ndr_id = c.ndr_id
+                            AND a.status IN ('approved', 'queued', 'sent', 'confirmed')
+                      )
+                  ))
                 """,
-                (until.isoformat(), conversation_id, now, user, now),
+                (
+                    until.isoformat(),
+                    automatic,
+                    now,
+                    conversation_id,
+                    now,
+                    user,
+                    now,
+                    automatic,
+                ),
             )
     return updated.rowcount == 1
 

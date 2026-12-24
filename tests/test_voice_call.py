@@ -11,6 +11,8 @@ from fastapi.testclient import TestClient
 from app.chat import routes
 from app.clock import freeze
 from app.desk import routes as desk_routes
+from app.policy.promises import assert_no_promise
+from scripts.make_voice import MAX_TOTAL_BYTES, TEXTS, VOICE_DIR, clip_texts
 from tests.test_chat_agent import NOW, Chat
 from tests.test_desk import _setup_desk_env
 
@@ -83,3 +85,64 @@ def test_the_desk_can_start_a_call_and_it_is_in_the_audit_log(
             assert client.post(CALL, auth=AUTH).status_code == 409
     assert started == [("conv-d1", "desk", NOW + timedelta(minutes=2))] * 2
     assert state["audits"] == [("desk_call", "desk")]
+
+
+def test_the_answer_names_the_slot_that_waits_for_a_yes(chat: Chat) -> None:
+    def pending(text: str) -> Any:
+        with freeze(NOW):
+            return chat.client.post("/c/t/messages", json={"text": text}).json()["pending"]
+
+    assert pending("Tomorrow evening") == {"date": "2026-12-22", "slot": "evening"}
+    assert pending("No") is None
+    assert pending("Pay online") is None  # a yes or no question without a day
+
+
+def test_a_sunday_is_offered_and_announced_as_monday(chat: Chat) -> None:
+    with freeze(datetime(2026, 12, 26, 11, 0, tzinfo=NOW.tzinfo)):  # Saturday
+        answer = chat.client.post("/c/t/messages", json={"text": "Tomorrow morning"}).json()
+    assert answer["pending"] == {"date": "2026-12-28", "slot": "morning"}
+
+
+def test_try_a_call_skips_a_ringing_sample_and_has_a_limit(
+    chat: Chat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    routes.try_call_limiter.reset()
+    chat.conv["is_sample"] = True
+    free = [False, True] + [False] * 40
+    calls: list[tuple[Any, ...]] = []
+    events: list[tuple[str, str]] = []
+    monkeypatch.setattr(routes, "list_sample_previews", lambda limit=6: [])
+    monkeypatch.setattr(routes, "list_unused_sample_tokens", lambda: ["t", "t"])
+    monkeypatch.setattr(routes, "start_call", lambda *a: (calls.append(a), free.pop(0))[1])
+    monkeypatch.setattr(routes.audit, "append", lambda e, _r, *, actor: events.append((e, actor)))
+
+    def click(address: str) -> Any:
+        headers = {"cf-connecting-ip": address}
+        return chat.client.post("/try-call", headers=headers, follow_redirects=False)
+
+    first = click("1.1.1.1")
+    assert (first.status_code, first.headers["location"]) == (303, "/c/t")
+    assert (len(calls), events) == (2, [("desk_call", "visitor")])
+    busy = click("1.1.1.1")
+    assert busy.status_code == 503 and "All sample chats are in use" in busy.text
+    assert [click("1.1.1.1").status_code for _ in range(9)][-2:] == [503, 429]
+    assert click("2.2.2.2").status_code == 503  # another visitor has their own limit
+    routes.try_call_limiter.reset()
+
+
+def test_the_clips_say_only_fixed_text() -> None:
+    assert sum(len(clip_texts(lang)) for lang in TEXTS) == 69
+    for lang in TEXTS:
+        clips = clip_texts(lang)
+        assert len(set(clips.values())) == 23
+        for text in clips.values():
+            assert_no_promise(text)
+            assert "{" not in text
+            assert not any(len(word.strip(",.")) > 1 for word in text.split() if word[0].isdigit())
+
+
+@pytest.mark.skipif(not VOICE_DIR.exists(), reason="the clips are not recorded yet")
+def test_every_clip_is_there_and_the_folder_stays_small() -> None:
+    files = {p.relative_to(VOICE_DIR).as_posix(): p.stat().st_size for p in VOICE_DIR.rglob("*.*")}
+    assert set(files) == {f"{lang}/{name}.mp3" for lang in TEXTS for name in clip_texts(lang)}
+    assert min(files.values()) > 1000 and sum(files.values()) < MAX_TOTAL_BYTES

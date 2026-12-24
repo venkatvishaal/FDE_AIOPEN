@@ -17,6 +17,7 @@ class BrandConfig:
     tone: Literal["plain", "warm"] = "plain"
     allowed_actions: frozenset[str] = ALL_ACTIONS
     languages: frozenset[str] = ALL_LANGUAGES
+    auto_call: bool = True  # one voice call by itself when the customer ignores the reminder
 
 
 DEFAULT = BrandConfig()

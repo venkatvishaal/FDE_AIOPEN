@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     OLLAMA_MODEL: str = "qwen3:4b"
     LLM_DAILY_CALL_CAP: int = 200  # per model
 
+    # Speech service for scripts/make_voice.py. Local only, never set on Render.
+    SARVAM_API_KEY: str = ""
+
     # Desk console login
     # Off lets anyone with the link read and act on the desk. For testing only.
     DESK_LOGIN: bool = True

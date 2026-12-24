@@ -4,9 +4,10 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from app.agent import scheduler
-from app.agent.scheduler import run_tick
+from app.agent.scheduler import CALLS_PER_TICK, run_tick
 from app.clock import IST
 from app.desk.metrics import compute_metrics_from_rows
+from app.policy import brands
 from app.policy.promises import PromiseViolation
 
 
@@ -16,6 +17,7 @@ class FakeSchedulerStore:
         self.sent_reminders: list[tuple[str, str]] = []
         self.handed_off: list[str] = []
         self.first: list[tuple[str, str]] = []
+        self.called: list[str] = []
 
     def list_new(self, limit: int = 50) -> list[dict[str, Any]]:
         return [r for r in self.rows if r["state"] == "new"][:limit]
@@ -38,6 +40,21 @@ class FakeSchedulerStore:
         conv["state"] = "desk"
         conv["outcome"] = "no_reply"
         self.handed_off.append(conv["id"])
+
+    def list_to_call(self, reminded_after: datetime) -> list[dict[str, Any]]:
+        silent = [r for r in self.rows if (r["state"], r.get("outcome")) == ("desk", "no_reply")]
+        return [
+            r
+            for r in silent
+            if not r.get("auto_called_at")
+            and r["reminded_at"]
+            and r["reminded_at"] > reminded_after
+        ]
+
+    def ring(self, conv: dict[str, Any], ts: datetime) -> bool:
+        conv["auto_called_at"] = ts
+        self.called.append(conv["id"])
+        return True
 
     def settle(self, conv: dict[str, Any], outcome: str) -> None:
         conv.update(state="resolved", outcome=outcome)
@@ -117,7 +134,8 @@ def test_scheduler_one_reminder_then_desk_skips_opt_out() -> None:
         reminder_after_min=60,
         handoff_after_min=120,
     )
-    assert s4["handed_off"] == 1
+    assert (s4["handed_off"], s4["called"]) == (1, 1)  # one call at the hand-off, to the same chat
+    assert store.called == ["c-active"]
     assert store.handed_off == ["c-active"]
     assert rows[0]["state"] == "desk"
     assert rows[1]["reminded_at"] is None
@@ -177,3 +195,35 @@ def test_a_quiet_follow_up_keeps_the_result_and_gets_no_reminder() -> None:
     assert (row["state"], row["outcome"]) == ("resolved", "address_updated")
     m = compute_metrics_from_rows([row], outbound_messages=0, llm_calls_today=0)
     assert (m.resolved, m.fixed_no_slot) == (1, 1)
+
+
+def _silent(chat_id: str, reminded_at: datetime, brand: str = "Plum") -> dict[str, Any]:
+    row = {"id": chat_id, "brand": brand, "state": "desk", "outcome": "no_reply"}
+    return row | {"reminded_at": reminded_at}
+
+
+def test_a_chat_handed_over_at_night_is_called_once_in_the_morning() -> None:
+    evening = datetime(2026, 12, 21, 20, 30, tzinfo=IST)
+    store = FakeSchedulerStore([_silent("c1", evening)])
+    for hours, called in ((0.45, 1), (0.5, 0), (3, 0), (12.45, 0), (12.5, 1), (12.6, 0)):
+        store.rows[0]["auto_called_at"] = None if hours < 12.6 else evening
+        assert run_tick(store=store, now=evening + timedelta(hours=hours))["called"] == called, (
+            hours
+        )
+
+
+def test_the_old_backlog_and_a_brand_with_calls_off_are_not_called(monkeypatch: Any) -> None:
+    now = datetime(2026, 12, 25, 11, 0, tzinfo=IST)
+    monkeypatch.setitem(brands.BRANDS, "Quiet", brands.BrandConfig(auto_call=False))
+    # More silent chats of the quiet brand than one tick may ring must not hold up the others.
+    quiet = [_silent(f"q{i}", now - timedelta(hours=2), "Quiet") for i in range(CALLS_PER_TICK)]
+    old = _silent("old", now - timedelta(hours=24))
+    store = FakeSchedulerStore([*quiet, old, _silent("new", now - timedelta(hours=1))])
+    assert run_tick(store=store, now=now)["called"] == 1
+    assert store.called == ["new"]
+
+
+def test_one_tick_rings_at_most_fifty_customers() -> None:
+    now = datetime(2026, 12, 25, 11, 0, tzinfo=IST)
+    store = FakeSchedulerStore([_silent(f"c{i}", now - timedelta(hours=1)) for i in range(60)])
+    assert [run_tick(store=store, now=now)["called"] for _ in range(3)] == [50, 10, 0]

@@ -20,7 +20,7 @@ About 18% of cash-on-delivery shipments fail the first attempt. The 40-person de
 4. **Writes it once.** Each write is signed and carries an `Idempotency-Key`. If the TMS drops its reply, we read the shipment before trying again, up to 6 times. The customer hears "done" only after the TMS confirms.
 5. **Passes the rest to people.** A silent customer gets one reminder, then goes to the desk. The desk can filter chats, read the timeline, take over for 15 minutes at a time, and see the rescue rate and cost per rescue.
 
-The desk can also start a voice call to a silent customer. It rings on the customer's chat page and takes key presses. It is not connected to the phone network.
+A silent customer also gets one voice call by itself, between 09:00 and 21:00 IST, while the chat stays with the desk. The desk can start another. The call rings on the customer's chat page, so that page must be open, and it takes key presses. It does not ring a phone. To hear one, press "Try a voice call" on the landing page.
 
 The discovery note is in [docs/discovery.md](docs/discovery.md).
 
@@ -38,7 +38,7 @@ Every item in the brief, where it lives and the test that covers it.
 | **M6** Safety: PII masked in prompts and logs, no refund or discount promises, STOP opts out | Done | [app/llm/firewall.py](app/llm/firewall.py), [app/policy/](app/policy/) | [prompts](tests/test_firewall_canary.py), [logs](tests/test_logs_no_pii.py), [promises](tests/test_gate.py), [STOP](tests/test_stop.py) |
 | **G1** Eval on the 300 samples, and cost per rescued shipment | Done | [evals/](evals/), [Measured results](#measured-results), desk tile | [evals](tests/test_evals.py), [cost](tests/test_metrics.py) |
 | **G2** Config per brand: tone, allowed actions, languages | Done; tone differs by brand, but every brand allows all actions and languages because the brief gives no brand rules | [app/policy/brands.py](app/policy/brands.py) | [brands](tests/test_reply_fixes.py) |
-| **Bonus** Voice call for customers who don't reply | Simulated: rings on the customer's chat page, not a phone | [app/chat/](app/chat/), [app/desk/](app/desk/) | [voice call](tests/test_voice_call.py) |
+| **Bonus** Voice call for customers who don't reply | Simulated: rings once by itself on the customer's chat page, not a phone | [app/agent/scheduler.py](app/agent/scheduler.py), [app/chat/](app/chat/), [app/desk/](app/desk/) | [voice call](tests/test_voice_call.py) |
 | **Bonus** Pincode serviceability check | Done | [app/tms/](app/tms/), [app/policy/](app/policy/) | [pincode](tests/test_flow_pincode.py), [gate](tests/test_gate.py) |
 | **Bonus** Replies in Hindi or Tamil script | Done; not yet checked by a native reader | [hi.json](app/templates/messages/hi.json), [ta.json](app/templates/messages/ta.json) | [message texts](tests/test_templates_safe.py) |
 
@@ -155,7 +155,8 @@ python -m app.tools.replay --fake --chaos
 ## Limits of this pilot
 
 - Chat and voice calls run on a simulated customer page; WhatsApp templates are written but not sent, and no real phone rings
-- A call is silent, with the text on screen, on devices that have no voice for the language (common for Tamil on Windows)
+- A call is heard only while the customer has the chat page open
+- Where a call has no recorded clip, the browser reads the text. A device without a voice for the language stays silent and shows the text (common for Tamil on Windows)
 - Desk logins come from environment variables: one per agent in `DESK_USERS`, plus a shared `DESK_USER` / `DESK_PASSWORD`. Takeover locks only separate agents who use their own login
 - The 2,000-delivery replay used the fake TMS. The same run on the real sandbox would take about 75 minutes, and we have not done it
 - Hosting and the model are on free tiers. Production would need a paid model tier that does not train on prompts
