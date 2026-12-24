@@ -114,7 +114,7 @@ def main() -> None:
     size = sum(p.stat().st_size for p in VOICE_DIR.rglob("*.mp3"))
     print(f"Done, {size:,} bytes in total")
     if size > MAX_TOTAL_BYTES:
-        print(f"Over the limit of {MAX_TOTAL_BYTES:,} bytes: use a lower speech_sample_rate")
+        print(f"Over the limit of {MAX_TOTAL_BYTES:,} bytes: re-encode to 48 kbps mono")
 
 
 if __name__ == "__main__":

@@ -1,113 +1,114 @@
 {% set locked = conv.lock_until and conv.lock_until > now %}
 {% set mine = locked and conv.lock_by == user %}
+{% set languages = {"en": "English", "hi": "Hindi", "hinglish": "Hinglish", "ta": "Tamil"} %}
 <div id="conv-detail" data-conv-id="{{ conv.id }}">
-  <a href="/desk" class="back-link-mobile" onclick="event.preventDefault(); showDetail(false)">Back to list</a>
-
-  <div class="detail-header">
-    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-      <h2 style="margin:0;">{{ conv.brand }} {% if conv.is_sample %}<span class="badge">Sample</span>{% endif %}{% if conv.is_test %}<span class="badge">Test chat</span>{% endif %}</h2>
-      <div style="display:flex; gap:8px; align-items:center;">
-        <span class="badge {% if locked or conv.state == 'desk' %}badge-desk{% endif %}" id="lock-badge">
-          {% if locked %}Locked: {{ conv.lock_by }}{% elif conv.state == 'desk' %}Waiting for desk{% else %}Bot active{% endif %}
-        </span>
-        <span class="badge badge-{{ conv.cutoff.tone }}">{{ conv.cutoff.label }}</span>
+  <header class="detail-header">
+    <a href="/desk" class="back-link-mobile" onclick="event.preventDefault(); showDetail(false)">Back to list</a>
+    <div class="detail-title">
+      <h2>{{ conv.brand }}</h2>
+      {% if conv.is_sample %}<span class="badge badge-sample">Sample</span>{% endif %}{% if conv.is_test %}<span class="badge badge-sample">Test chat</span>{% endif %}
+      <span class="badge badge-{{ conv.cutoff.tone }}">{{ conv.cutoff.label }}</span>
+      <span class="badge {% if locked or conv.state == 'desk' %}badge-desk{% else %}badge-muted{% endif %}" id="lock-badge">
+        {%- if mine %}You are handling this{% elif locked %}{{ conv.lock_by }} is handling this{% elif conv.state == 'desk' %}Waiting for the desk{% else %}With the bot{% endif -%}
+      </span>
+      <div class="detail-actions">
+        {% if conv.can_call and not conv.is_test and not conv.is_opted_out and (mine or not locked)
+              and (conv.state in ['awaiting_reply', 'awaiting_confirm'] or (conv.state == 'desk' and conv.outcome == 'no_reply')) %}
+        {% if conv.is_sample %}<a href="/c/{{ conv.token }}" target="_blank" rel="noopener">Open the customer's page</a>{% endif %}
+        <button type="button" class="btn btn-outline" onclick="deskCall('{{ conv.id }}')">Call customer</button>
+        {% endif %}
+        {% if mine %}
+        <button type="button" class="btn btn-outline" onclick="deskTakeover('{{ conv.id }}')">Keep for 15 more min</button>
+        <button type="button" class="btn" onclick="deskRelease('{{ conv.id }}')">Release to bot</button>
+        {% else %}
+        <button type="button" class="btn" onclick="deskTakeover('{{ conv.id }}')">Take over</button>
+        {% endif %}
       </div>
     </div>
 
-    <div class="detail-meta">
-      <span>{{ conv.item_name or "Parcel" }}</span>
-      <span class="tabular">COD Rs {{ conv.cod_amount }}</span>
-      <span class="tabular">AWB &hellip;{{ conv.awb_last4 }}</span>
-      <span>Attempt {{ conv.attempt_no }}</span>
-      <span>{{ conv.city }} ({{ conv.pincode }})</span>
-      <span>{{ conv.language | upper }}</span>
+    <div class="label">
+      <dl class="label-main label-facts">
+        <div><dt>Item</dt><dd>{{ conv.item_name or "Parcel" }}</dd></div>
+        <div><dt>Cash on delivery</dt><dd class="tabular">₹{{ conv.cod_amount }}</dd></div>
+        <div><dt>Attempt</dt><dd>{{ conv.attempt_no }}</dd></div>
+        <div><dt>City</dt><dd>{{ conv.city }} {{ conv.pincode }}</dd></div>
+        <div><dt>Language</dt><dd>{{ languages.get(conv.language, conv.language) }}</dd></div>
+      </dl>
+      <div class="label-stub"><span class="meta">AWB ends</span><span class="label-awb">{{ conv.awb_last4 }}</span></div>
     </div>
 
     <div class="strip-wrap">
       <div class="strip-track" aria-hidden="true">
         <div class="strip-fill strip-{{ conv.cutoff.tone }}" style="width: {{ conv.cutoff.width_pct }}%;"></div>
       </div>
-      <span class="strip-text" style="color:var(--{{ conv.cutoff.tone }});">{{ conv.cutoff.label }} &middot; {{ conv.cutoff.time_label }}</span>
+      <span class="strip-text">{{ conv.cutoff.time_label }}</span>
     </div>
-  </div>
+  </header>
 
-  <div class="thread" aria-label="Conversation messages">
-    {% for m in conv.messages %}
-    <div class="bubble {% if m.author == 'customer' %}bubble-customer{% elif m.author == 'desk' %}bubble-desk{% else %}bubble-bot{% endif %} {% if conv.language in ['hi', 'ta'] %}bubble-indic{% endif %}"><div class="bubble-author">{{ m.author | capitalize }}</div>
-      {{- m.text -}}
-    </div>
-    {% else %}
-    <p class="muted">No messages exchanged yet.</p>
-    {% endfor %}
-  </div>
+  <div id="desk-feedback" role="status"></div>
 
-  <div class="action-bar">
-    {% if mine %}
-    <button type="button" class="btn btn-outline" onclick="deskTakeover('{{ conv.id }}')">Keep for 15 more min</button>
-    <button type="button" class="btn btn-outline" onclick="deskRelease('{{ conv.id }}')">Release to bot</button>
-    {% else %}
-    <button type="button" class="btn btn-outline" onclick="deskTakeover('{{ conv.id }}')">Take over</button>
-    {% endif %}
-    {% if conv.can_call and not conv.is_test and not conv.is_opted_out and (mine or not locked)
-          and (conv.state in ['awaiting_reply', 'awaiting_confirm'] or (conv.state == 'desk' and conv.outcome == 'no_reply')) %}
-    <button type="button" class="btn btn-outline" onclick="deskCall('{{ conv.id }}')">Call customer</button>
-    {% if conv.is_sample %}<a href="/c/{{ conv.token }}" target="_blank" rel="noopener">Open the customer's page</a>{% endif %}
-    {% endif %}
-    <span class="meta">{% if mine %}Desk actions go through the same policy gate and HMAC signer.{% else %}Take over this chat to reply or act.{% endif %}</span>
-  </div>
-
-  <fieldset{% if not mine %} disabled{% endif %}>
-  <form onsubmit="deskSendMsg(event, '{{ conv.id }}')" class="composer-form" style="margin-top:12px;">
-    <input id="desk-msg-input" class="desk-input" type="text" name="text" maxlength="1000" autocomplete="off" aria-label="Reply as desk" placeholder="Reply as desk (promise words blocked by policy)">
-    <button type="submit" class="btn">Send reply</button>
-  </form>
-
-  {% if conv.is_test %}
-  <p class="meta" style="margin-top:16px;">Test chat from the evaluation hooks. Your reply reaches the customer with their next message. Actions are off, because this shipment belongs to the tester's own TMS key.</p>
-  {% else %}
-  <div class="panel-tinted" style="margin-top:16px;">
-    <h3>Write actions (requires takeover lock)</h3>
-    <div style="display:flex; flex-wrap:wrap; gap:8px;">
-      <button type="button" class="btn btn-outline" onclick="deskAction('{{ conv.id }}', {type:'prepaid'})">Switch to prepaid</button>
-      <button type="button" class="btn btn-outline" onclick="confirm('Return this parcel to the brand? This cannot be undone.') && deskAction('{{ conv.id }}', {type:'rto', reason:'not_wanted'})">Mark RTO</button>
-      <button type="button" class="btn btn-outline" onclick="confirm('Stop all messages to this customer? This cannot be undone here.') && deskAction('{{ conv.id }}', {type:'opt_out'})">Opt out</button>
-    </div>
-    <form id="reattempt-form" class="composer-form" style="margin-top:12px; flex-wrap:wrap;"
-          onsubmit="event.preventDefault(); deskAction('{{ conv.id }}', {type:'reattempt', ...Object.fromEntries(new FormData(this))})">
-      <input type="date" name="date" required aria-label="Re-attempt date">
-      <select name="slot" class="desk-input" aria-label="Re-attempt slot">
-        <option value="morning">Morning</option>
-        <option value="afternoon">Afternoon</option>
-        <option value="evening">Evening</option>
-      </select>
-      <button type="submit" class="btn btn-outline">Book re-attempt</button>
-    </form>
-    <form class="composer-form" style="margin-top:12px; flex-wrap:wrap;"
-          onsubmit="event.preventDefault(); deskAction('{{ conv.id }}', {type:'address_update', ...Object.fromEntries(new FormData(this))})">
-      <input name="line1" required maxlength="200" placeholder="House and street" aria-label="House and street">
-      <input name="landmark" maxlength="100" placeholder="Landmark (optional)" aria-label="Landmark (optional)">
-      <input name="pincode" required inputmode="numeric" pattern="[0-9]{6}" title="6 digits" placeholder="Pincode" aria-label="Pincode">
-      <button type="submit" class="btn btn-outline">Update address</button>
-    </form>
-    <p class="meta" style="margin:8px 0 0;">Check who you are talking to before changing an address.</p>
-  </div>
-  {% endif %}
-  </fieldset>
-
-  <details style="margin-top:16px;" open>
-    <summary><strong>Shipment timeline</strong></summary>
-    <table class="audit-table">
-      <thead><tr><th>Time (IST)</th><th>What happened</th><th>Detail</th></tr></thead>
-      <tbody>
-        {% for t in conv.timeline %}
-        <tr><td class="tabular">{{ t.at }}</td><td>{{ t.what }}</td><td>{{ t.detail | truncate(90) }}</td></tr>
+  <div class="detail-body">
+    <div class="chat-col">
+      <div class="thread" role="region" aria-label="Conversation messages" tabindex="0">
+        {% for m in conv.messages %}
+        <div class="bubble {% if m.author == 'customer' %}bubble-customer{% elif m.author == 'desk' %}bubble-desk{% else %}bubble-bot{% endif %} {% if conv.language in ['hi', 'ta'] %}bubble-indic{% endif %}"><div class="bubble-author">{{ m.author | capitalize }}</div>
+          {{- m.text -}}
+        </div>
+        {% else %}
+        <p class="muted">No messages exchanged yet.</p>
         {% endfor %}
-      </tbody>
-    </table>
-  </details>
+      </div>
+      <div class="reply-box">
+        <fieldset{% if not mine %} disabled{% endif %}>
+          <form onsubmit="deskSendMsg(event, '{{ conv.id }}')" class="composer-form">
+            <input id="desk-msg-input" class="desk-input" type="text" name="text" maxlength="1000" autocomplete="off" aria-label="Reply as desk" aria-describedby="reply-note" placeholder="Reply as desk">
+            <button type="submit" class="btn">Send reply</button>
+          </form>
+        </fieldset>
+        <p class="meta" id="reply-note">{% if mine %}The bot stays quiet until you release the chat. Refund and discount promises are blocked.{% else %}Take over this chat to reply or act.{% endif %}</p>
+      </div>
+    </div>
 
-  <section class="receipts" aria-labelledby="receipts-title">
-    <h3 id="receipts-title">Why each action was taken</h3>
+    <div class="side-col">
+      <section class="side-block" aria-labelledby="change-title">
+        <h3 id="change-title">Change the delivery</h3>
+        {% if conv.is_test %}
+        <p class="meta">Test chat from the evaluation hooks. Your reply reaches the customer with their next message. Actions are off, because this shipment belongs to the tester's own TMS key.</p>
+        {% else %}
+        <fieldset{% if not mine %} disabled{% endif %}>
+          <form id="reattempt-form" class="side-form"
+                onsubmit="event.preventDefault(); deskAction('{{ conv.id }}', {type:'reattempt', ...Object.fromEntries(new FormData(this))})">
+            <div class="pair">
+              <label>New date<input class="desk-input" type="date" name="date" required></label>
+              <label>Time of day<select name="slot" class="desk-input">
+                <option value="morning">Morning</option>
+                <option value="afternoon">Afternoon</option>
+                <option value="evening">Evening</option>
+              </select></label>
+            </div>
+            <button type="submit" class="btn btn-outline">Book re-attempt</button>
+          </form>
+          <form class="side-form"
+                onsubmit="event.preventDefault(); deskAction('{{ conv.id }}', {type:'address_update', ...Object.fromEntries(new FormData(this))})">
+            <label>House and street<input class="desk-input" name="line1" required maxlength="200" autocomplete="off"></label>
+            <div class="pair">
+              <label>Landmark (optional)<input class="desk-input" name="landmark" maxlength="100" autocomplete="off"></label>
+              <label>Pincode<input class="desk-input" name="pincode" required inputmode="numeric" pattern="[0-9]{6}" title="6 digits" autocomplete="off"></label>
+            </div>
+            <button type="submit" class="btn btn-outline">Update address</button>
+            <p class="meta">Check who you are talking to before changing an address.</p>
+          </form>
+          <button type="button" class="btn btn-outline" onclick="deskAction('{{ conv.id }}', {type:'prepaid'})">Switch to prepaid</button>
+          <div class="button-row">
+            <button type="button" class="btn btn-danger" onclick="confirm('Return this parcel to the brand? This cannot be undone.') && deskAction('{{ conv.id }}', {type:'rto', reason:'not_wanted'})">Mark RTO</button>
+            <button type="button" class="btn btn-danger" onclick="confirm('Stop all messages to this customer? This cannot be undone here.') && deskAction('{{ conv.id }}', {type:'opt_out'})">Opt out</button>
+          </div>
+        </fieldset>
+        {% endif %}
+      </section>
+
+      <section class="side-block" aria-labelledby="receipts-title">
+        <h3 id="receipts-title">Why each action was taken</h3>
     {% for r in conv.receipts %}
     <details class="receipt"{% if loop.first %} open{% endif %}>
       <summary><strong>{{ r.title }}</strong>
@@ -134,7 +135,16 @@
     {% else %}
     <p class="meta">Nothing has been sent to the TMS from this chat.</p>
     {% endfor %}
-  </section>
+      </section>
 
-  <div id="desk-feedback" role="status"></div>
+      <section class="side-block" aria-labelledby="timeline-title">
+        <h3 id="timeline-title">Shipment timeline (IST)</h3>
+        <ol class="timeline">
+          {% for t in conv.timeline %}
+          <li><strong>{{ t.what }}</strong><div class="meta tabular">{{ t.at }}</div>{{ t.detail | truncate(90) }}</li>
+          {% endfor %}
+        </ol>
+      </section>
+    </div>
+  </div>
 </div>

@@ -3,32 +3,48 @@
 {% block body %}
 <a class="skip-link" href="#detail-pane">Skip to conversation</a>
 <div class="desk-shell">
-  <header class="topbar">
-    <div class="topbar-title">
-      <h1><a href="/" style="color:var(--ink);">Dellivery NDR desk</a></h1>
+  <header class="site-bar">
+    <div class="site-bar-inner">
+      <h1 class="site-name"><a class="site-name" href="/">Dellivery NDR desk</a></h1>
       {% if has_sample %}<span class="badge">Sample</span>{% endif %}
+      <span class="meta push"><span class="wide-only">Signed in as </span>{{ user }}</span>
     </div>
-    <div class="kpi-bar" id="kpi-bar" aria-label="Desk metrics">
+  </header>
+
+  {% macro hm(mins) %}{% if mins is none %}&ndash;{% elif mins < 1 %}&lt; 1 min{% elif mins < 60 %}{{ mins | int }} min{% else %}{{ (mins // 60) | int }} h {{ (mins % 60) | int }} m{% endif %}{% endmacro %}
+  {% macro tile(value, label, note="", title="") %}<div class="kpi-tile"{% if title %} title="{{ title }}"{% endif %}><span class="kpi-val">{{ value }}</span><span class="kpi-label">{{ label }}</span>{% if note %}<span class="kpi-label">{{ note }}</span>{% endif %}</div>{% endmacro %}
+  <section class="numbers" aria-label="Desk metrics">
+    <div class="kpi-bar" id="kpi-bar">
       {% if metrics %}
-      <div class="kpi-tile"><span class="kpi-val">{{ metrics.contacted }}</span><span class="kpi-label">Contacted</span></div>
-      <div class="kpi-tile"><span class="kpi-val">{{ metrics.resolved }}</span><span class="kpi-label" title="Rescued plus returned">Resolved</span></div>
-      <div class="kpi-tile"><span class="kpi-val">{% if metrics.rescued_of_replied_pct is none %}&ndash;{% else %}{{ metrics.rescued_of_replied_pct }}%{% endif %}</span><span class="kpi-label">Rescued % of {{ metrics.replied }} who replied</span><span class="kpi-label">{{ metrics.rescued_pct or 0 }}% of all contacted</span></div>
-      <div class="kpi-tile"><span class="kpi-val">{{ metrics.open }}</span><span class="kpi-label">Open</span></div>
-      <div class="kpi-tile"><span class="kpi-val" style="color:var(--rescued);">{{ metrics.rescued }}</span><span class="kpi-label">Rescued</span></div>
-      <div class="kpi-tile"><span class="kpi-val">{{ metrics.reattempt_booked }}</span><span class="kpi-label">Re-attempts</span></div>
-      <div class="kpi-tile"><span class="kpi-val">{{ metrics.fixed_no_slot }}</span><span class="kpi-label" title="Address or payment changed, but no delivery slot booked">Fixed, no slot yet</span></div>
-      <div class="kpi-tile"><span class="kpi-val">{{ metrics.rto }}</span><span class="kpi-label">Returned</span></div>
-      <div class="kpi-tile"><span class="kpi-val" style="color:var(--returned);">{{ metrics.desk_replied }}</span><span class="kpi-label">Waiting for a person</span><span class="kpi-label">+ {{ metrics.desk_queue - metrics.desk_replied }} never replied</span></div>
-      <div class="kpi-tile"><span class="kpi-val">{{ metrics.opted_out }}</span><span class="kpi-label">Opted out</span></div>
-      {% macro hm(mins) %}{% if mins is none %}&ndash;{% elif mins < 1 %}&lt; 1 min{% elif mins < 60 %}{{ mins | int }} min{% else %}{{ (mins // 60) | int }} h {{ (mins % 60) | int }} m{% endif %}{% endmacro %}
-      <div class="kpi-tile"><span class="kpi-val">{{ hm(metrics.median_minutes_from_reply) }}</span><span class="kpi-label" title="Median time from the customer's first reply to a confirmed outcome">Median to resolve, from reply</span><span class="kpi-label" title="Median time from the failed delivery to a confirmed outcome">{{ hm(metrics.median_minutes_to_resolve) }} from failure</span></div>
-      <div class="kpi-tile"><span class="kpi-val">Rs {{ metrics.cost_per_rescue_inr_est }}</span><span class="kpi-label" title="{{ metrics.cost_note }}">Est./rescue (samples)</span></div>
-      <div class="kpi-tile"><span class="kpi-val">{{ metrics.llm_calls_today }}</span><span class="kpi-label">Model calls</span></div>
+      {{ tile(metrics.desk_replied, "Waiting for a person") }}
+      {{ tile(metrics.open, "Open") }}
+      {{ tile("–" if metrics.rescued_of_replied_pct is none else "%s%%" % metrics.rescued_of_replied_pct, "Rescued % of " ~ metrics.replied ~ " who replied") }}
+      {{ tile("₹%s" % metrics.cost_per_rescue_inr_est, "Est. cost per rescue (samples)", title=metrics.cost_note) }}
       {% else %}
       <span class="meta">Metrics unavailable</span>
       {% endif %}
     </div>
-  </header>
+    <details class="all-numbers">
+      <summary class="btn btn-outline">All numbers</summary>
+      <div id="kpi-more">
+        {% if metrics %}
+        {{ tile(metrics.contacted, "Contacted") }}
+        {{ tile(metrics.resolved, "Resolved", "Rescued plus returned") }}
+        {{ tile(metrics.rescued, "Rescued", "%s%% of all contacted" % (metrics.rescued_pct or 0)) }}
+        {{ tile(metrics.reattempt_booked, "Re-attempts") }}
+        {{ tile(metrics.fixed_no_slot, "Fixed, no slot yet", "Address or payment changed") }}
+        {{ tile(metrics.rto, "Returned") }}
+        {{ tile(metrics.desk_queue - metrics.desk_replied, "With the desk, never replied") }}
+        {{ tile(metrics.opted_out, "Opted out") }}
+        {{ tile(metrics.llm_calls_today, "Model calls today") }}
+        {{ tile(hm(metrics.median_minutes_from_reply), "Median to resolve, from reply") }}
+        {{ tile(hm(metrics.median_minutes_to_resolve), "Median to resolve, from failure") }}
+        {% else %}
+        <span class="meta">Metrics unavailable</span>
+        {% endif %}
+      </div>
+    </details>
+  </section>
 
   <div class="desk-grid">
     <aside class="desk-list-pane" aria-label="Conversations">
@@ -43,7 +59,7 @@
         <button class="btn btn-outline" type="submit">Search</button>
         {% for name, options in filter_options.items() %}
         <select class="desk-input desk-filter" name="{{ name }}" aria-label="Filter by {{ name }}" onchange="this.form.submit()">
-          <option value="">Any {{ name }}</option>
+          <option value="">{{ name | capitalize }}</option>
           {% for value, label in options.items() %}
           <option value="{{ value }}"{% if filters.get(name) == value %} selected{% endif %}>{{ label }}</option>
           {% endfor %}
@@ -55,21 +71,21 @@
         hx-get="/desk?{{ dict(here, page=page) | urlencode }}"
         hx-trigger="every 30s"
         hx-select="#conv-list"
-        hx-select-oob="#kpi-bar"
+        hx-select-oob="#kpi-bar,#kpi-more"
         hx-target="#conv-list"
         hx-swap="outerHTML">
       {% if error %}
-      <div class="alert-error" style="margin:12px;">{{ error }}</div>
+      <p class="list-note alert-error">{{ error }}</p>
       {% elif not conversations and q %}
-      <p class="muted" style="padding:16px;">No shipment matches "{{ q }}". <a href="/desk?status={{ status }}">Clear search</a></p>
+      <p class="list-note">No shipment matches "{{ q }}". <a href="/desk?status={{ status }}">Clear search</a></p>
       {% elif not conversations and page > 1 %}
-      <p class="muted" style="padding:16px;">Nothing on this page. <a href="/desk?status={{ status }}">Back to page 1</a></p>
+      <p class="list-note">Nothing on this page. <a href="/desk?status={{ status }}">Back to page 1</a></p>
       {% elif not conversations and filters %}
-      <p class="muted" style="padding:16px;">No shipment matches these filters. <a href="/desk?status={{ status }}">Clear filters</a></p>
+      <p class="list-note">No shipment matches these filters. <a href="/desk?status={{ status }}">Clear filters</a></p>
       {% elif not conversations and status != "open" %}
-      <p class="muted" style="padding:16px;">Nothing here yet.</p>
+      <p class="list-note">Nothing here yet.</p>
       {% elif not conversations %}
-      <p class="muted" style="padding:16px;">No open NDRs. New ones arrive within a minute of the courier's update.</p>
+      <p class="list-note">No open NDRs. New ones arrive within a minute of the courier's update.</p>
       {% else %}
         {% for c in conversations %}
         <button
@@ -81,18 +97,17 @@
           hx-select="unset"
           hx-select-oob="unset"
           hx-swap="innerHTML">
-          <div class="conv-row-head">
+          <span class="conv-row-head">
             <strong>{{ c.brand }}</strong>
-            <span class="meta">{{ c.language | upper }} &middot; Attempt {{ c.attempt_no }}</span>
-          </div>
-          <div class="meta">AWB &hellip;{{ (c.awb or "")[-4:] }} &middot; {{ filter_options.reason.get(c.reason_code, c.reason_code) }} {% if c.is_sample %}&middot; Sample{% endif %}{% if c.is_test %}&middot; Test chat{% endif %}</div>
-          <div class="conv-snippet">{{ c.last_text or "No messages yet" }}</div>
-          <div class="strip-wrap">
-            <div class="strip-track" aria-hidden="true">
-              <div class="strip-fill strip-{{ c.cutoff.tone }}" style="width: {{ c.cutoff.width_pct }}%;"></div>
-            </div>
-            <span class="strip-text" style="color:var(--{{ c.cutoff.tone }});">{{ c.cutoff.label }} &middot; {{ c.cutoff.time_label }}</span>
-          </div>
+            <span class="badge badge-{{ c.cutoff.tone }}">{{ c.cutoff.label }}</span>
+          </span>
+          <span class="meta">{{ filter_options.reason.get(c.reason_code, c.reason_code) }}, attempt {{ c.attempt_no }}, {{ filter_options.language.get(c.language, c.language) }}{% if c.is_sample %}, Sample{% endif %}{% if c.is_test %}, Test chat{% endif %}</span>
+          <span class="conv-snippet">{{ c.last_text or "No messages yet" }}</span>
+          <span class="strip-wrap">
+            <span class="strip-text muted">AWB &hellip;{{ (c.awb or "")[-4:] }}</span>
+            <span class="strip-track" aria-hidden="true"><span class="strip-fill strip-{{ c.cutoff.tone }}" style="width: {{ c.cutoff.width_pct }}%;"></span></span>
+            <span class="strip-text">{{ c.cutoff.time_label }}</span>
+          </span>
         </button>
         {% endfor %}
         {% if page > 1 or has_next %}
@@ -110,7 +125,7 @@
       {% if selected %}
         {% with conv=selected %}{% include "desk_conversation.html" %}{% endwith %}
       {% else %}
-        <p class="muted">Select a conversation to view details, takeover lock, and audit history.</p>
+        <p class="muted detail-empty">Choose a conversation from the list to read the chat and act on it.</p>
       {% endif %}
     </main>
   </div>
@@ -218,12 +233,26 @@
     const text = document.getElementById("desk-msg-input").value.trim();
     if (text) deskPost(id, "messages", { text }, () => "Reply sent.");
   }
-  let shownChat;
+  let sideTop = 0;
+  let shownChat = document.getElementById("conv-detail")?.dataset.convId;
+  let shownThread;
+  // On wide screens the chat scrolls on its own and opens at the newest message.
+  function threadToEnd() {
+    const thread = pane.querySelector(".thread");
+    if (thread && thread !== shownThread) thread.scrollTop = thread.scrollHeight;
+    if (document.fonts.status === "loaded") shownThread = thread;  // leave it alone after that
+  }
+  threadToEnd();
   document.addEventListener("htmx:afterSettle", () => {
     markOpenRow();
     const id = document.getElementById("conv-detail")?.dataset.convId;
+    const side = pane.querySelector(".side-col");
     if (id !== shownChat) pane.scrollTop = 0;  // another chat starts at its top; a reload stays put
+    else if (side) side.scrollTop = sideTop;
     shownChat = id;
+    threadToEnd();
   });
+  document.addEventListener("htmx:beforeSwap", () => { sideTop = pane.querySelector(".side-col")?.scrollTop || 0; });
+  document.fonts.ready.then(threadToEnd);  // the web fonts change the height
 </script>
 {% endblock %}
