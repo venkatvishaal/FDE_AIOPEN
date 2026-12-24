@@ -20,7 +20,7 @@ About 18% of cash-on-delivery shipments fail the first attempt. The 40-person de
 4. **Writes it once.** Each write is signed and carries an `Idempotency-Key`. If the TMS drops its reply, we read the shipment before trying again, up to 6 times. The customer hears "done" only after the TMS confirms.
 5. **Passes the rest to people.** A silent customer gets one reminder, then goes to the desk. The desk can filter chats, read the timeline, take over for 15 minutes at a time, and see the rescue rate and cost per rescue.
 
-A silent customer also gets one voice call by itself, between 09:00 and 21:00 IST, while the chat stays with the desk. The desk can start another. The call rings on the customer's chat page, so that page must be open, and it takes key presses. It does not ring a phone. To hear one, press "Try a voice call" on the landing page.
+A silent customer also gets one voice call by itself, between 09:00 and 21:00 IST, while the chat stays with the desk. The desk can start another. The call rings on the customer's chat page, so that page must be open, and it takes key presses. It speaks recorded English, Hindi or Tamil, made once from fixed texts with no customer data. It does not ring a phone. To hear one, press "Try a voice call" on the landing page.
 
 The discovery note is in [docs/discovery.md](docs/discovery.md).
 
@@ -159,7 +159,7 @@ python -m app.tools.replay --fake --chaos
 
 - Chat and voice calls run on a simulated customer page; WhatsApp templates are written but not sent, and no real phone rings
 - A call is heard only while the customer has the chat page open
-- Where a call has no recorded clip, the browser reads the text. A device without a voice for the language stays silent and shows the text (common for Tamil on Windows)
+- A few replies in a call have no recording (paying online, a return, after a "no"). The browser reads those, or shows only the text on a device without a voice for the language
 - Desk logins come from environment variables: one per agent in `DESK_USERS`, plus a shared `DESK_USER` / `DESK_PASSWORD`. Takeover locks only separate agents who use their own login
 - The 2,000-delivery replay used the fake TMS. The same run on the real sandbox would take about 75 minutes, and we have not done it
 - Hosting and the model are on free tiers. Production would need a paid model tier that does not train on prompts
