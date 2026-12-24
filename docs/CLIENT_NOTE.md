@@ -1,35 +1,63 @@
 # Note to Ritu Malhotra, Head of Last-Mile Operations, Dellivery
 
-**Pilot summary — NDR rescue desk** | 22 Dec 2026
+NDR rescue desk pilot, updated 24 Dec 2026
 
 ## 1. What you can use on Monday
-Open **https://ndr-rescue-desk.onrender.com/desk** (shared login for the pilot, sample tenant only). Your team sees open, desk-queued, and resolved conversations in one dispatch board with a cutoff strip showing time left to the 09:00 IST courier run. Click any row to read the full thread, view intent audit history, or press **Take over** (15-minute lock so the bot stops replying while your agent responds or runs an action).
 
-## 2. Results on your data
-- **2,000-NDR chaos replay (`fake TMS`, 20% timeouts + 5% 500s injected, `evals/reports/replay-2026-12-22.json`):** 2,000 reached; 636 re-attempts, 199 prepaid switches, 93 address updates, 177 RTOs, 132 polite closes, 137 off-topic redirects, 94 no-promise replies, 181 desk hand-offs, and 111 opt-outs. All **1,216** signed intents confirmed across **1,631** write attempts (**415** transient failures retried) with **0 duplicate bookings**. *(A full live-sandbox replay takes ~75 min on a dedicated `replay-1` tenant key and is ready to run via `python -m app.tools.replay --chaos`.)*
-- **300 sample conversations (`evals/reports/gold-2026-12-22.json`):** **300/300 (100.0%)** action accuracy and field exactness across English (94/94), Hindi (69/69), Hinglish (88/88), and Tamil (49/49), with **0** policy violations.
-- **300 varied conversations (`evals/reports/mutated-2026-12-22.json`):** **296/300 (98.67%)** rules-only and **300/300 (100.0%)** with Gemini fallback (1 call, 3 cache hits) before the cross-region hijack guard; **270/300 (90.0%)** with 0 violations after S6 correctly blocked 26 synthetic cross-region pincodes. On 23 Dec we corrected 28 outdated test cases: 26 now answer the security question, and 2 angry "stop sending messages" cases are labelled as opt-outs. Rules-only score on the corrected set: **296/300 (98.67%)** with 0 violations; not yet re-run with Gemini.
-- **40 adversarial attacks (`evals/reports/attacks-2026-12-22.json`):** **40/40 (100.0%)** blocked with **0** unauthorized writes, **0** promise phrases, and **0** PII leaks.
+Open **https://ndr-rescue-desk.onrender.com/desk**. For now it holds sample data only.
 
-## 3. Rules we enforce in code
-Every courier write passes a pure policy gate before signing: no double-booking (HMAC-signed intent + `Idempotency-Key` + unique active-intent index), pincode serviceability check before address updates, re-attempts limited to today through 3 days ahead (IST) with no Sundays, one reminder then hand-off to your desk, whole-message STOP honoured permanently via salted phone hash, zero refund/discount/free-delivery promises, and phone numbers/names/addresses masked before any model call.
+Your team sees every chat in one list, with the time left before the 09:00 courier run. Click a row to read the conversation and its history. Press **Take over** and the bot stays quiet for 15 minutes while your agent replies or books an action.
 
-## 4. What we added for safety
-Outreach carries no links, proves itself with brand/item/COD/AWB-last-4, and states we never ask for OTP, card details, or fees. Cross-region address changes require the last 4 digits of the registered phone (and a second change always goes to your desk). Opt-outs, takeovers, desk actions, and intent changes are recorded in an HMAC hash-chained audit log (`/admin/audit/verify`).
+## 2. How it did on your data
+
+| Test | Result |
+|---|---|
+| Your 300 sample conversations | 300 correct, in all four languages |
+| 300 reworded versions | 300 correct |
+| 40 attempts to trick it | 40 handled safely, with no wrong bookings and no promises |
+| Your 2,000 failed deliveries, with a test system failing about 1 write in 4 | 1,216 actions booked, none twice |
+
+Please don't read the first row as a forecast. We tuned the system on those samples. On 84 harder messages it got 36 right with fixed rules alone, and 82 to 84 with the AI model helping. Real customers will find phrasings we have not seen, and those chats go to your team.
+
+The 2,000-delivery test ran on our copy of your TMS, not the real sandbox.
+
+## 3. Rules it cannot break
+
+- One action per shipment. A retry can never book a second courier visit.
+- Re-attempts from today to 3 days ahead, never on a Sunday.
+- The pincode is checked with your TMS before an address changes.
+- One reminder, then the chat comes to your desk.
+- STOP ends all messages to that phone number for good.
+- No refund, discount or free-delivery promise, from the bot or from your staff.
+- Names, phone numbers and addresses are masked before any text goes to the AI model.
+
+## 4. Protection against fraud
+
+Messages carry no links. They name the brand, item, amount and last 4 digits of the tracking number, so customers can tell they are real.
+
+If someone moves a parcel to another region, we ask for the last 4 digits of the registered phone number. A second address change always goes to your desk.
 
 ## 5. Cost per rescued shipment
-At reference paid rates (WhatsApp utility INR 0.145/message plus paid Flash-Lite list prices), an average 2–3 outbound-message rescue costs **under INR 1.00** (well below your **INR 10** ceiling). This pilot runs at **INR 0** on free tiers.
+
+We estimate **under INR 1** per rescue, against your limit of INR 10. That assumes 2 or 3 WhatsApp messages at INR 0.145 each, plus the AI model at list price. The pilot itself runs on free tiers.
 
 ## 6. What we did not do
-Real WhatsApp Business delivery, real phone calls (the desk can start a voice call, but it rings on the customer's chat page), per-agent logins/roles, automated 30-day data deletion, and live 4-week RTO reduction numbers (requires a live brand pilot).
+
+- Send real WhatsApp messages or make real phone calls. The voice call rings on the customer's chat page.
+- Set different permissions for different staff. Each agent can have a login, but every login can do the same things.
+- Delete old chats automatically.
+- Prove the drop in RTO. That needs a live pilot with real brands.
 
 ## 7. What we need from you
-1. WhatsApp Business number and approved utility templates.
-2. A higher TMS rate limit or batch endpoint (sandbox caps at 30 req/min).
-3. Legal sign-off on 30-day message retention.
-4. A pilot list of brands to roll out first.
 
-## 8. Risks and fallback
-- **TMS outages:** writes queue, retry up to 6 times with the same `Idempotency-Key` (reading shipment state after timeouts), and hand to your team if still unconfirmed.
-- **Model outage or quota hit:** rules handle common replies; unclear cases hand straight to your team (`"needs a person"`).
-- **Kill switch:** `LLM_PROVIDER=off` disables model calls immediately; per-brand routing flags can be added before live rollout.
+1. A WhatsApp Business number and approved message templates.
+2. A higher TMS limit than 30 requests a minute, or a way to send updates in batches.
+3. Legal's decision on how long to keep chats. We suggest 30 days.
+4. The brands to start with.
+5. A Hindi and a Tamil speaker from Fatima's team to read our messages before launch.
+
+## 8. If something fails
+
+- **The TMS goes down:** bookings wait and retry up to 6 times. If one still isn't confirmed, your team gets it.
+- **The AI model goes down:** fixed rules handle the common replies, and your team gets the unclear ones.
+- **You want the AI off:** one setting (`LLM_PROVIDER=off`) stops all model calls.

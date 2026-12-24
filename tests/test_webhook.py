@@ -59,7 +59,7 @@ def test_webhook_forged_body_ignored_and_triggers_tms_reread(monkeypatch: Any) -
     from app.main import app
 
     with TestClient(app) as client:
-        # Forged body tries to inject a hijacked address — must NEVER be trusted!
+        # Forged body tries to inject a hijacked address, which must not be trusted.
         r = client.post(
             "/webhooks/tms/secret-hook-token",
             json={

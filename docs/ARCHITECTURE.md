@@ -33,7 +33,7 @@ flowchart LR
   Desk --> DB
 ```
 
-## Wow-moment flow: one reply to one booking
+## From one reply to one booking
 
 ```mermaid
 sequenceDiagram

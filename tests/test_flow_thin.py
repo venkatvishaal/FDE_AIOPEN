@@ -128,11 +128,12 @@ def test_thin_chat_flow_with_enqueued_outbox(monkeypatch: Any) -> None:
         respx.mock(assert_all_called=True),
         TestClient(app) as client,
     ):
-        # Landing page includes Sample label and phase 06 comment
+        # Landing page labels its data as Sample and links to the desk and a chat
         r_home = client.get("/")
         assert r_home.status_code == 200
         assert "Sample" in r_home.text
-        assert "phase 06" in r_home.text
+        assert 'href="/desk"' in r_home.text
+        assert 'href="/try-chat"' in r_home.text
 
         # Open chat -> verification card + first message
         r_open = client.get(f"/c/{store['conv']['token']}")

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-# Confirmed against TMS_BASE_URL/ in phase 00.
+# Confirmed against TMS_BASE_URL/.
 TENANTS = "/v1/sandbox/tenants"
 SANDBOX_NDR = "/v1/sandbox/ndr"
 NDR_LIST = "/v1/ndr"
