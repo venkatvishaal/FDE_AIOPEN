@@ -3,13 +3,16 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Any
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from app.agent.replies import load_messages
 from app.clock import IST, freeze
 from app.desk import routes as desk_routes
 from app.desk.auth import auth_limiter
 from app.desk.metrics import compute_metrics_from_rows
+from app.desk.receipt import build_receipt
 from app.outbox.queue import ActionConflict
 from app.tms.fake import FakeTMS
 
@@ -73,7 +76,7 @@ def _setup_desk_env(monkeypatch: Any) -> dict[str, Any]:
     monkeypatch.setattr(
         desk_routes,
         "enqueue",
-        lambda cid, ndr, act, *, by_desk: (
+        lambda cid, ndr, act, *, created_by: (
             state["enqueued"].append((cid, act)),
             {"intent_id": "intent-desk-1", "status": "approved"},
         )[1],
@@ -337,15 +340,32 @@ def test_timeline_merges_messages_actions_and_desk_events_in_order() -> None:
             {"created_at": at(9), "author": "desk", "text": "Hello"},
         ],
     }
-    base = {"last_error": None, "sent_at": None, "confirmed_at": None}
+    base = {
+        "intent_id": "i",
+        "attempts": 1,
+        "last_error": None,
+        "sent_at": None,
+        "confirmed_at": None,
+    }
     intents = [
-        {**base, "action": {"type": "rto"}, "status": "failed", "created_at": at(5)}
+        {
+            **base,
+            "action": {"type": "rto", "reason": "not_ordered"},
+            "status": "failed",
+            "created_at": at(5),
+        }
         | {"sent_at": at(6), "last_error": "http_500"},
         {**base, "action": {"type": "prepaid"}, "status": "confirmed", "created_at": at(2)}
         | {"confirmed_at": at(3)},
     ]
     events = [{"ts": at(8), "actor": "asha", "event": "desk_takeover"}]
-    assert [t["what"] for t in desk_routes.build_timeline(conv, intents, events)] == [
+    intents[0]["created_by"] = "ravi"
+    rows = desk_routes.build_timeline(conv, intents, events)
+    assert [t["detail"] for t in rows if t["what"].startswith("Action approved")] == [
+        "Asked by: not found in the chat. Pay online instead of cash",
+        "Desk: ravi. Return, not ordered by you",
+    ]
+    assert [t["what"] for t in rows] == [
         "Delivery attempt 2 failed",
         "Bot message",
         "Action approved: prepaid",
@@ -389,3 +409,110 @@ def test_the_desk_login_can_be_switched_off(monkeypatch: Any, login: str, status
         assert client.post(f"{url}/takeover").status_code == status
         assert ("judge-pass-1" in client.get("/").text) is (login == "1")
     assert state["conv"]["lock_by"] == ("guest" if login == "0" else None)
+
+
+SLOT = {"type": "reattempt", "date": "2026-12-26", "slot": "morning"}
+
+
+def test_the_tms_check_compares_and_leaks_nothing(monkeypatch: Any) -> None:
+    state = _setup_desk_env(monkeypatch)
+    state["conv"]["intents"] = [
+        {"action": SLOT, "status": "confirmed"},
+        {"action": {"type": "prepaid"}, "status": "failed"},
+    ]
+    tms = FakeTMS()
+    monkeypatch.setattr(desk_routes, "get_tms_client", lambda: tms)
+    from app.main import app
+
+    def check() -> Any:
+        url = "/desk/api/conversations/conv-d1/tms"
+        return client.get(url, auth=("desk", "desk-pass-123456"))
+
+    now = datetime(2026, 12, 24, 11, 0, tzinfo=IST)
+    with freeze(now), TestClient(app) as client:
+        assert client.get("/desk/api/conversations/conv-d1/tms").status_code == 401
+        assert tms.read_log == []
+        assert check().json() == {
+            "status": "NDR",
+            "next_attempt": None,
+            "payment_mode": "COD",
+            "matches": False,
+            "checked_at": now.isoformat(),
+        }
+        tms.reattempt("DLVD1001", "2026-12-26", "morning", idempotency_key="k1")
+        found = check()
+        assert found.json()["matches"] is True
+        assert found.json()["next_attempt"] == {"date": "2026-12-26", "slot": "morning"}
+        assert "101 Main Rd" not in found.text and "400013" not in found.text
+        tms.reattempt("DLVD1001", "2026-12-26", "evening", idempotency_key="k2")
+        assert check().json()["matches"] is False
+
+        class Down:
+            def get_shipment(self, _awb: str) -> None:
+                raise httpx.ReadTimeout("down")
+
+        monkeypatch.setattr(desk_routes, "get_tms_client", Down)
+        assert check().status_code == 503
+        state["conv"]["is_test"] = True
+        assert check().status_code == 409
+
+
+@pytest.mark.parametrize(
+    ("later", "matches"),
+    [({"type": "prepaid"}, True), ({"type": "rto", "reason": "not_wanted"}, True)],
+)
+def test_a_later_action_does_not_make_the_slot_look_wrong(
+    later: dict[str, Any], matches: bool
+) -> None:
+    shipment = {
+        "status": "RTO_INITIATED" if later["type"] == "rto" else "REATTEMPT_SCHEDULED",
+        "payment_mode": "PREPAID_PENDING",
+        "next_attempt": None
+        if later["type"] == "rto"
+        else {"date": "2026-12-26", "slot": "morning"},
+    }
+    assert desk_routes._tms_shows(shipment, [SLOT, later]) is matches
+
+
+def test_the_receipt_panel_escapes_and_needs_the_lock_to_fix(monkeypatch: Any) -> None:
+    state = _setup_desk_env(monkeypatch)
+    now = datetime(2026, 12, 24, 11, 0, tzinfo=IST)
+    evil = "<script>alert(1)</script>"
+    messages = [
+        {"author": "customer", "text": f"Saturday morning {evil}", "created_at": now},
+        {
+            "author": "bot",
+            "text": load_messages("en")["confirm_reattempt"].format(
+                brand="Plum", item="Kurta", awb_last4="1001", date="Sat 26 Dec", slot="morning"
+            ),
+            "created_at": now + timedelta(seconds=1),
+        },
+        {"author": "customer", "text": f"yes {evil}", "created_at": now + timedelta(seconds=2)},
+    ]
+    intent = {
+        "intent_id": "abcdef12-0000",
+        "action": SLOT,
+        "status": "confirmed",
+        "attempts": 1,
+        "last_error": None,
+        "created_at": now + timedelta(seconds=3),
+        "sent_at": now + timedelta(seconds=4),
+        "confirmed_at": now + timedelta(seconds=4),
+        "created_by": None,
+    }
+    conv = state["conv"]
+    conv |= {"messages": messages, "intents": [intent]}
+    conv["cutoff"] = desk_routes.compute_cutoff_strip("resolved", 1, "reattempt_scheduled")
+    conv["receipts"] = [build_receipt(conv, intent)]
+    from app.main import app
+
+    url = "/desk/partials/conversation/conv-d1"
+    with freeze(now), TestClient(app) as client:
+        page = client.get(url, auth=("desk", "desk-pass-123456")).text
+        assert "24 Dec + 2 days = Sat 26 Dec, morning" in page
+        assert evil not in page and page.count("&lt;script&gt;") == 4  # thread and receipt
+        assert "Take over this chat to fix it." in page
+        conv.update(lock_by="desk", lock_until=now + timedelta(minutes=5))
+        page = client.get(url, auth=("desk", "desk-pass-123456")).text
+        assert "deskFix('2026-12-26', 'morning')" in page
+        assert "Take over this chat to fix it." not in page

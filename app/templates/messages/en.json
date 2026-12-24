@@ -11,6 +11,7 @@
   "confirm_rto": "Please confirm if you want us to return your {brand} order ({item}, AWB ending {awb_last4}) to the brand ({reason_label}). Reply YES to confirm or NO to reschedule delivery.",
   "booking_queued": "Booking now for {date} ({slot}). We will confirm shortly once updated with the courier.",
   "booked": "Done. Your {brand} order ({item}, AWB ending {awb_last4}) is booked for re-attempt on {date} ({slot}). Thank you.",
+  "booking_corrected": "Correction from our desk: your {brand} order ({item}, AWB ending {awb_last4}) was booked for {old_date} ({old_slot}). It is now booked for {date} ({slot}). If this does not suit you, reply here.",
   "address_updated": "Done. The courier now has your updated address for {brand} ({item}, AWB ending {awb_last4}).",
   "prepaid_requested": "Done. Your {brand} order ({item}, AWB ending {awb_last4}) is switched to online payment. Dellivery will send you the payment link.",
   "rto_initiated": "Done. Your {brand} order ({item}, AWB ending {awb_last4}) will be returned to the brand.",

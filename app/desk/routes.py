@@ -4,6 +4,7 @@ import re
 from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
@@ -15,7 +16,9 @@ from app.db.repo import TEST_TENANT, add_message, list_messages, start_call
 from app.desk.auth import require_desk_auth
 from app.desk.locks import compute_lock_update, holds_lock
 from app.desk.metrics import Metrics, load_metrics
+from app.desk.receipt import NOT_FOUND, build_receipt, describe
 from app.outbox.queue import ActionConflict, enqueue
+from app.outbox.writer import _already_applied
 from app.policy.brands import BRANDS
 from app.policy.gate import Allow, Ask, Handoff, Refuse, decide
 from app.policy.hijack import city_for_pincode
@@ -38,6 +41,19 @@ class DeskMessageIn(BaseModel):
 
 class DeskActionIn(BaseModel):
     action: dict[str, Any]
+
+
+class NextAttempt(BaseModel):
+    date: str
+    slot: str
+
+
+class TmsCheck(BaseModel):
+    status: str
+    next_attempt: NextAttempt | None
+    payment_mode: str
+    matches: bool
+    checked_at: str
 
 
 def compute_cutoff_strip(
@@ -161,7 +177,10 @@ def build_timeline(
         rows.append((m["created_at"], f"{str(m['author']).capitalize()} message", m["text"]))
     for i in intents:
         kind = str(i["action"]["type"]).replace("_", " ")
-        rows.append((i["created_at"], f"Action approved: {kind}", ""))
+        by = build_receipt({**conv, "intents": intents}, i).confirmed_by
+        if not i.get("created_by"):
+            by = "Asked by: not found in the chat" if by == NOT_FOUND else "Customer"
+        rows.append((i["created_at"], f"Action approved: {kind}", f"{by}. {describe(i['action'])}"))
         if i["confirmed_at"]:
             rows.append((i["confirmed_at"], f"TMS confirmed: {kind}", ""))
         elif i["status"] in {"failed", "rejected"}:
@@ -202,7 +221,7 @@ def get_conversation_detail_db(conv_id: str) -> dict[str, Any] | None:
         intents = conn.execute(
             """
             SELECT intent_id, action, status, attempts, last_status, last_error,
-                   created_at, sent_at, confirmed_at
+                   created_at, sent_at, confirmed_at, created_by
             FROM action_intent
             WHERE conversation_id = %s
             ORDER BY created_at DESC
@@ -230,9 +249,12 @@ def get_conversation_detail_db(conv_id: str) -> dict[str, Any] | None:
             "confirmed_at": i["confirmed_at"].astimezone(IST).isoformat()
             if i["confirmed_at"]
             else None,
+            "created_by": i["created_by"],
         }
         for i in intents
     ]
+    history = {**detail, "intents": intents}
+    detail["receipts"] = [build_receipt(history, i) for i in intents]
     detail["timeline"] = build_timeline(detail, [dict(i) for i in intents], desk_events)
     detail["cutoff"] = compute_cutoff_strip(
         str(detail["state"]), int(detail["attempt_no"]), detail.get("outcome")
@@ -399,6 +421,49 @@ def api_get_conversation(conv_id: str, _user: DeskUser) -> dict[str, Any]:
     return conv
 
 
+def _tms_shows(shipment: dict[str, Any], actions: list[dict[str, Any]]) -> bool:
+    """True if the shipment shows every confirmed action of the chat."""
+    returned = any(a["type"] == "rto" for a in actions)
+    booked = shipment.get("next_attempt") or {}
+    for action in actions:
+        if action["type"] == "reattempt":
+            # Later writes change `status`, and a return cancels the booking.
+            if not returned and (booked.get("date"), booked.get("slot")) != (
+                action["date"],
+                action["slot"],
+            ):
+                return False
+        elif not _already_applied(shipment, action):
+            return False
+    return True
+
+
+@router.get("/desk/api/conversations/{conv_id}/tms")
+def api_tms_check(conv_id: str, _user: DeskUser) -> TmsCheck:
+    """What the TMS shows for this shipment now. No address or phone leaves here."""
+    conv = get_conversation_detail_db(conv_id)
+    if not conv:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    if conv.get("is_test"):
+        raise HTTPException(
+            status_code=409, detail="Test chat: its TMS key is not ours, so we cannot look it up."
+        )
+    try:
+        shipment = get_tms_client().get_shipment(conv["awb"])
+    except (httpx.HTTPError, ValueError) as exc:
+        raise HTTPException(
+            status_code=503, detail="The TMS is not answering. Try again in a minute."
+        ) from exc
+    confirmed = [i["action"] for i in conv["intents"] if i["status"] == "confirmed"]
+    return TmsCheck(
+        status=str(shipment.get("status") or ""),
+        next_attempt=shipment.get("next_attempt"),
+        payment_mode=str(shipment.get("payment_mode") or ""),
+        matches=_tms_shows(shipment, confirmed),
+        checked_at=now_ist().isoformat(),
+    )
+
+
 @router.post("/desk/api/conversations/{conv_id}/takeover")
 def api_takeover(conv_id: str, user: DeskUser) -> dict[str, Any]:
     conv = get_conversation_detail_db(conv_id)
@@ -520,7 +585,7 @@ def api_desk_action(conv_id: str, body: DeskActionIn, user: DeskUser) -> dict[st
     if action["type"] == "address_update":
         action = {**action, "city": city_for_pincode(conv["city"], action["pincode"])}
     try:
-        intent = enqueue(conv_id, conv, action, by_desk=True)
+        intent = enqueue(conv_id, conv, action, created_by=user)
     except ActionConflict as exc:
         raise HTTPException(status_code=409, detail=_CONFLICT_TEXT[exc.reason]) from exc
     audit.append(

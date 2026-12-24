@@ -83,13 +83,14 @@ def enqueue(
     ndr: dict[str, Any],
     action: dict[str, Any],
     *,
-    by_desk: bool = False,
+    created_by: str | None = None,
     key: str | None = None,
 ) -> dict[str, Any]:
     """Insert a signed `approved` intent into action_intent.
 
     If a live intent ('approved', 'queued', 'sent', 'confirmed') already exists for the
     same (ndr_id, payload_hash), return that existing intent without creating a duplicate.
+    `created_by` is the desk user, or None when the customer asked. It is stored, not signed.
     Raises ActionConflict if a different live intent on the shipment rules this one out.
     """
     intent = build_signed_intent(conversation_id, ndr, action, key=key)
@@ -145,7 +146,7 @@ def enqueue(
                 if (r["ndr_id"], r["payload_hash"]) == key_fields and r["status"] != "superseded"
             ]
             others = [r for r in live if r not in same]
-            conflict = find_conflict(str(action["type"]), others, by_desk=by_desk)
+            conflict = find_conflict(str(action["type"]), others, by_desk=created_by is not None)
             if conflict:
                 raise ActionConflict(conflict)
             if same:
@@ -176,7 +177,7 @@ def enqueue(
                     UPDATE action_intent
                     SET conversation_id = %s, awb = %s, action = %s::jsonb, exp = %s, sig = %s,
                         status = 'approved', attempts = 0, last_status = NULL,
-                        last_error = NULL, created_at = %s
+                        last_error = NULL, created_at = %s, created_by = %s
                     WHERE intent_id = %s
                     """,
                     (
@@ -186,6 +187,7 @@ def enqueue(
                         intent["exp"],
                         intent["sig"],
                         intent["created_at"],
+                        created_by,
                         intent["intent_id"],
                     ),
                 )
@@ -196,10 +198,11 @@ def enqueue(
                     """
                     INSERT INTO action_intent (
                         intent_id, conversation_id, ndr_id, awb, action,
-                        payload_hash, exp, sig, status, attempts, created_at
+                        payload_hash, exp, sig, status, attempts, created_at,
+                        created_by
                     ) VALUES (
                         %s, %s, %s, %s, %s::jsonb,
-                        %s, %s, %s, 'approved', 0, %s
+                        %s, %s, %s, 'approved', 0, %s, %s
                     )
                     """,
                     (
@@ -212,6 +215,7 @@ def enqueue(
                         intent["exp"],
                         intent["sig"],
                         intent["created_at"],
+                        created_by,
                     ),
                 )
             except pg_errors.UniqueViolation:

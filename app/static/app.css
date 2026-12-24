@@ -26,7 +26,7 @@ html, body {
 
 a { color: var(--desk); text-decoration: none; }
 a:hover { text-decoration: underline; }
-a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible {
   outline: 2px solid var(--desk);
   outline-offset: 2px;
 }
@@ -532,4 +532,25 @@ button.alert-error { font: inherit; text-align: left; cursor: pointer; }
 
 .pager {
   justify-content: space-between;
+}
+
+/* Receipts: one per action, label beside value, stacked when narrow */
+.receipts { margin-top: 16px; }
+.receipt { border-top: 1px solid var(--rule); padding: 12px 0; }
+.receipt summary { cursor: pointer; }
+.receipt summary .badge { margin: 0 4px; }
+.receipt dl {
+  display: grid;
+  grid-template-columns: 128px minmax(0, 72ch);
+  gap: 8px 16px;
+  margin: 12px 0;
+}
+.receipt dt { color: var(--muted); }
+.receipt dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
+.receipt dd p { margin: 0 0 4px; }
+.receipt dd .btn { display: flex; margin-top: 8px; }
+
+@media (max-width: 480px) {
+  .receipt dl { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .receipt dd { margin-bottom: 10px; }
 }

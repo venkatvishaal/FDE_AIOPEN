@@ -148,6 +148,7 @@ def _save(
                     conversation_id = EXCLUDED.conversation_id, ndr_id = EXCLUDED.ndr_id,
                     status = EXCLUDED.status, attempts = EXCLUDED.attempts,
                     last_status = EXCLUDED.last_status, last_error = EXCLUDED.last_error,
+                    created_at = EXCLUDED.created_at,  -- the same key can be asked for again
                     sent_at = EXCLUDED.sent_at, confirmed_at = EXCLUDED.confirmed_at
                 WHERE action_intent.sig = ''
                 """,

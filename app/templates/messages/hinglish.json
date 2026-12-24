@@ -11,6 +11,7 @@
   "confirm_rto": "Kripya confirm karein ki kya aap apna {brand} order ({item}, AWB last 4: {awb_last4}) wapas bhejna chahte hain ({reason_label}). Confirm ke liye HAAN ya naya slot lene ke liye NAHI likhein.",
   "booking_queued": "{date} ({slot}) ke liye booking queue mein hai. Confirm hote hi update mil jayega.",
   "booked": "Ho gaya. Aapka {brand} order ({item}, AWB last 4: {awb_last4}) {date} ({slot}) ke liye book ho gaya hai. Dhanyavaad.",
+  "booking_corrected": "Hamari desk team ne booking theek ki hai: aapka {brand} order ({item}, AWB ending {awb_last4}) pehle {old_date} ({old_slot}) ke liye book tha. Ab {date} ({slot}) ke liye book hai. Agar yeh theek nahi hai to yahin reply karein.",
   "address_updated": "Ho gaya. Aapke {brand} order ({item}, AWB last 4: {awb_last4}) ka naya address courier ko mil gaya hai.",
   "prepaid_requested": "Ho gaya. Aapka {brand} order ({item}, AWB last 4: {awb_last4}) online payment par switch ho gaya hai. Payment link Dellivery bhejega.",
   "rto_initiated": "Ho gaya. Aapka {brand} order ({item}, AWB last 4: {awb_last4}) brand ko return kiya jayega.",

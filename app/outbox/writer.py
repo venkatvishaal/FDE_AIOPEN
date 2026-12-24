@@ -8,7 +8,7 @@ from typing import Any
 
 import httpx
 
-from app.agent.replies import confirmed_text, render_safe
+from app.agent.replies import confirmed_text, date_label, render_safe, slot_label
 from app.agent.state import OUTCOME_OF_ACTION
 from app.chat.channel import send_bot_message
 from app.clock import now_ist
@@ -65,6 +65,20 @@ def _desk_follows_up(lang: str, facts: dict[str, Any]) -> str:
     return render_safe(lang, "handoff_desk", **facts)
 
 
+def _corrected_text(
+    lang: str, old: dict[str, Any], new: dict[str, Any], facts: dict[str, Any]
+) -> str:
+    return render_safe(
+        lang,
+        "booking_corrected",
+        old_date=date_label(lang, str(old["date"])),
+        old_slot=slot_label(lang, str(old["slot"])),
+        date=date_label(lang, str(new["date"])),
+        slot=slot_label(lang, str(new["slot"])),
+        **facts,
+    )
+
+
 class PostgresOutboxStore:
     """Database persistence layer for the outbox writer."""
 
@@ -74,7 +88,8 @@ class PostgresOutboxStore:
             rows = conn.execute(
                 """
                 SELECT intent_id, conversation_id, ndr_id, awb, action, payload_hash,
-                       exp, sig, status, attempts, last_status, last_error, created_at, sent_at
+                       exp, sig, status, attempts, last_status, last_error, created_at, sent_at,
+                       created_by
                 FROM action_intent
                 WHERE status IN ('approved', 'queued')
                   AND (sent_at IS NULL OR attempts = 0
@@ -196,15 +211,16 @@ class PostgresOutboxStore:
                     (attempts, http_status, ts, ts, iid),
                 )
                 # A correction replaces the earlier one, which may then be booked again.
-                conn.execute(
+                replaced = conn.execute(
                     """
                     UPDATE action_intent
                     SET status = 'superseded'
                     WHERE ndr_id = %s AND intent_id <> %s
                       AND status = 'confirmed' AND action->>'type' = %s
+                    RETURNING action
                     """,
                     (intent["ndr_id"], iid, action_type),
-                )
+                ).fetchone()
                 conn.execute(
                     """
                     UPDATE conversation
@@ -221,7 +237,11 @@ class PostgresOutboxStore:
             iid,
             {"action_type": action_type, "attempts": attempts, "status": http_status},
         )
-        _notify(intent, lambda lang, facts: confirmed_text(lang, action, **facts))
+        if replaced and intent.get("created_by") and action_type == "reattempt":
+            old = replaced["action"]
+            _notify(intent, lambda lang, facts: _corrected_text(lang, old, action, facts))
+        else:
+            _notify(intent, lambda lang, facts: confirmed_text(lang, action, **facts))
 
 
 def _dispatch_write(client: Any, intent: dict[str, Any]) -> tuple[int, dict[str, Any]]:

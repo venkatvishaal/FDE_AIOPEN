@@ -15,6 +15,7 @@ from typing import Any
 import httpx
 import psycopg
 import pytest
+from fastapi import HTTPException
 
 from app.agent.replies import load_messages
 from app.agent.scheduler import PostgresSchedulerStore, run_tick
@@ -25,10 +26,12 @@ from app.clock import IST, freeze, now_ist
 from app.config import get_settings
 from app.db import repo
 from app.db.conn import close_pool, get_conn, get_direct_conn
-from app.db.migrate import migrate
+from app.db.migrate import SQL_DIR, migrate
 from app.desk.metrics import load_metrics
 from app.desk.routes import (
+    DeskActionIn,
     _set_lock_db,
+    api_desk_action,
     api_takeover,
     get_conversation_detail_db,
     list_conversations_db,
@@ -209,7 +212,7 @@ def test_booking_again_after_lost_replies_reuses_the_key(expired: bool) -> None:
     assert _chat(ndr_id)["outcome"] == "write_failed"
 
     tms.lost = False
-    assert enqueue(conv_id, ndr, BOOKING, by_desk=True)["intent_id"] == first
+    assert enqueue(conv_id, ndr, BOOKING, created_by="asha")["intent_id"] == first
     process_once(client=tms)
     booked = [e for e in tms.shipments[awb]["timeline"] if e["event"] == "REATTEMPT_SCHEDULED"]
     assert len(booked) == 1
@@ -708,3 +711,104 @@ def test_the_first_reply_after_the_failure_is_the_one_that_counts() -> None:
     assert load_metrics().replied == before.replied
     repo.add_message(conv_id, "in", "customer", "Hi")
     assert load_metrics().replied == before.replied + 1
+
+
+def _open_days() -> list[datetime]:
+    """Tomorrow to 3 days ahead, without the Sunday."""
+    days = [now_ist() + timedelta(days=n) for n in (1, 2, 3)]
+    return [d for d in days if d.weekday() != 6]
+
+
+def test_the_desk_corrects_a_wrong_slot_from_its_receipt() -> None:
+    ndr_id, awb = _ids()
+    repo.upsert_ndr_batch([_event(ndr_id, awb)])
+    conv = _chat(ndr_id)
+    conv_id, tms = str(conv["id"]), FakeTMS()
+    wrong, right = _open_days()[:2]
+
+    ask = f"{wrong:%A} morning"
+    for text in (ask, "yes"):
+        chat.post_customer_message(conv["token"], chat.MessageIn(text=text))
+    process_once(client=tms)
+    detail = get_conversation_detail_db(conv_id)
+    assert detail
+    (receipt,) = detail["receipts"]
+    assert (receipt.asked, receipt.confirmed_by) == ([ask], "yes")
+    said_before = len(detail["messages"])
+
+    def fix(day: datetime) -> None:
+        action = {"type": "reattempt", "date": f"{day:%Y-%m-%d}", "slot": "evening"}
+        api_desk_action(conv_id, DeskActionIn(action=action), "guest")
+
+    with pytest.raises(HTTPException) as no_lock:
+        fix(right)
+    assert no_lock.value.status_code == 409
+    api_takeover(conv_id, "guest")
+    sunday = now_ist() + timedelta(days=(6 - now_ist().weekday()) % 7)
+    with pytest.raises(HTTPException) as refused:
+        fix(sunday)
+    assert refused.value.status_code == 400
+    fix(right)
+    process_once(client=tms)
+
+    assert tms.get_shipment(awb)["next_attempt"] == {
+        "date": f"{right:%Y-%m-%d}",
+        "slot": "evening",
+    }
+    detail = get_conversation_detail_db(conv_id)
+    assert detail
+    assert [i["status"] for i in detail["intents"]] == ["confirmed", "superseded"]
+    new, old = detail["receipts"]
+    assert new.confirmed_by == "Desk: guest"
+    assert (old.status_label, old.confirmed_by) == ("Replaced", "yes")
+    (told,) = detail["messages"][said_before:]
+    assert told["text"].startswith("Correction from our desk")
+    assert f"{wrong:%a} {wrong.day} {wrong:%b} (morning)" in told["text"]
+    assert f"{right:%a} {right.day} {right:%b} (evening)" in told["text"]
+    approved = [t["detail"] for t in detail["timeline"] if t["what"].startswith("Action approved")]
+    assert [a.split(".")[0] for a in approved] == ["Customer", "Desk: guest"]
+
+    # A return is final, also for the desk.
+    api_desk_action(conv_id, DeskActionIn(action=RETURN), "guest")
+    process_once(client=tms)
+    with pytest.raises(HTTPException) as final:
+        fix(wrong)
+    assert final.value.status_code == 409
+
+
+def test_a_revived_action_belongs_to_whoever_asked_last() -> None:
+    ndr_id, awb = _ids()
+    repo.upsert_ndr_batch([_event(ndr_id, awb)])
+    conv_id, ndr = str(_chat(ndr_id)["id"]), {"ndr_id": ndr_id, "awb": awb}
+    tms = FakeTMS()
+    tms.script_write_outcomes([500] * 6)
+    enqueue(conv_id, ndr, BOOKING, created_by="asha")
+    for _ in range(6):
+        process_once(client=tms, clock=lambda: time.time() + 250)
+
+    def queued_by() -> str | None:
+        detail = get_conversation_detail_db(conv_id)
+        assert detail
+        (intent,) = detail["intents"]
+        return intent["created_by"]
+
+    assert queued_by() == "asha"
+    enqueue(conv_id, ndr, BOOKING)
+    assert queued_by() is None
+
+
+def test_migration_007_can_run_twice() -> None:
+    sql = (SQL_DIR / "007_receipts_and_calls.sql").read_text(encoding="utf-8")
+    with get_conn() as conn:
+        conn.execute(sql)
+        rows = conn.execute(
+            """
+            SELECT column_name, is_nullable FROM information_schema.columns
+            WHERE column_name IN ('created_by', 'auto_called_at')
+            ORDER BY column_name
+            """
+        ).fetchall()
+    assert [(r["column_name"], r["is_nullable"]) for r in rows] == [
+        ("auto_called_at", "YES"),
+        ("created_by", "YES"),
+    ]

@@ -183,7 +183,36 @@
   const deskCall = (id) => deskPost(id, "call", null,
     () => "Ringing on the customer's chat page for 2 minutes. The bot runs the call.");
   const deskAction = (id, action) => deskPost(id, "actions", { action },
-    (d) => `Queued intent ${d.intent_id.slice(0, 8)} (${d.status}).`);
+    (d) => d.status === "confirmed" ? "The TMS already has exactly this, so nothing was sent."
+      : `Queued intent ${d.intent_id.slice(0, 8)} (${d.status}).`);
+  // "Fix this booking": the usual form, filled with what is booked now.
+  function deskFix(date, slot) {
+    const form = document.getElementById("reattempt-form");
+    form.elements.date.value = date;
+    form.elements.slot.value = slot;
+    form.scrollIntoView({ block: "center" });
+    form.elements.date.focus({ preventScroll: true });
+  }
+  async function deskCheckTms(button, id) {
+    const out = button.parentElement.querySelector("[role=status]");
+    button.disabled = true;
+    out.textContent = "Asking the TMS.";
+    try {
+      const r = await fetch(`/desk/api/conversations/${id}/tms`);
+      const d = await r.json();
+      if (!r.ok) { out.textContent = typeof d.detail === "string" ? d.detail : "Could not check."; return; }
+      const day = d.next_attempt && new Date(d.next_attempt.date).toLocaleDateString(
+        "en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+      const status = d.status.replaceAll("_", " ").toLowerCase().replace(/^./, (c) => c.toUpperCase());
+      const parts = [status, day && `${day}, ${d.next_attempt.slot}`, d.payment_mode.replaceAll("_", " ")];
+      out.textContent = parts.filter(Boolean).join("; ")
+        + (d.matches ? ". Matches what this chat confirmed." : ". Does not match what this chat confirmed.");
+    } catch (err) {
+      out.textContent = "No answer from the server. Try again.";
+    } finally {
+      button.disabled = false;
+    }
+  }
   function deskSendMsg(event, id) {
     event.preventDefault();
     const text = document.getElementById("desk-msg-input").value.trim();
