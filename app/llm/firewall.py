@@ -115,11 +115,17 @@ def prepare_payload(
     customer_turns: list[str],
     *,
     pii: Mapping[str, Any] | None = None,
+    asked: str | None = None,
 ) -> tuple[str, list[str]]:
-    """Mask the last 4 customer turns and build the safe prompt text for the model."""
+    """Mask the last 4 customer turns and build the safe prompt text for the model.
+
+    `asked` is our own fixed wording of the question that waits for a yes.
+    """
     last_four = customer_turns[-4:]
     masked_turns = [mask_text(t, pii=pii).masked_text for t in last_four]
     lines = [f"Reason code: {reason_code}"]
+    if asked:
+        lines.append(f"The customer was just asked to say yes to: {asked}")
     for i, turn in enumerate(masked_turns, start=1):
         lines.append(f"Customer turn {i}: {turn}")
     prompt_body = "\n".join(lines)

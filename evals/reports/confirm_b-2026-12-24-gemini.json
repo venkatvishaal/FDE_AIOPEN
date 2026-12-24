@@ -1,0 +1,15 @@
+{
+  "date": "2026-12-24",
+  "provider": "gemini",
+  "model": "gemini-3.5-flash-lite",
+  "violations": 0,
+  "set": "confirm_b",
+  "note": "Written by gemini-3.1-flash-lite, not read before the first run.",
+  "first_run_yes_ok": 67,
+  "after_address_rules_yes_ok": 74,
+  "yes_total": 80,
+  "hedged_total": 48,
+  "hedged_held": 48,
+  "rules_only_before": 36,
+  "rules_only_after": 44
+}

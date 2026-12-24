@@ -91,7 +91,7 @@ flowchart LR
 - **Customers can check it is us.** The first message gives the brand, item, amount and last 4 digits of the tracking number. It has no links and says we never ask for an OTP, card details or fees.
 - **Parcels are hard to redirect.** A pincode in another region needs the last 4 digits of the registered phone number. A second address change goes to a person.
 - **Personal data is masked before the model sees it.** Phone numbers, pincodes, names and addresses are replaced, and any text that still has 6 or more digits in a row is blocked. The model is not called while we wait for an address. An address typed at another point in the chat may be missed.
-- **The model only suggests.** It picks one intent from a fixed list. Code decides whether the action is allowed, and only the customer's own yes books it.
+- **The model only suggests.** It picks one intent from a fixed list. Code decides whether the action is allowed, and nothing is booked without the customer's own words of agreement.
 - **No promises about money.** Refund, discount, cashback and free-delivery wording is blocked in all 4 languages, for the bot and for desk staff.
 - **Changes leave a trail.** Opt-outs, takeovers and signed actions go into a hash-chained log that `/admin/audit/verify` can recheck.
 - **The desk is locked down.** It needs a login, and 10 wrong passwords block an address for 15 minutes. Chats are limited to 20 messages a minute. Logs hold ids, not message text.
@@ -119,12 +119,15 @@ How the agent reads a yes or a "yes, but", on 96 new replies (64 real yeses, 32 
 |---|---|---|
 | Before the fix | 16/64 | 31/32 |
 | After the fix | 38/64 | 32/32 |
+| After the second fix | 52/64 | 32/32 |
+
+The second fix tells the model what was asked. A loosely worded yes then counts only if the customer used a word of agreement, showed no doubt, and the model read it as a yes. On 128 new replies written by another model and not read first, 67 of 80 real yeses were acted on and all 48 hedged replies were held back.
 
 How to read these:
 
 - The rules were tuned on the 300 samples, so 300/300 does not predict how new customers will do. The samples repeat themselves: 136 are distinct, and 91 of the reworded ones are.
 - A separate model session wrote the unseen set without seeing the code. The scores above were taken before any code was changed because of its failures. Most misses were natural ways to say yes, which led to the fix below the table, so the set is no longer unseen.
-- Half of the 96 replies were read while fixing. On the other half, real yeses acted on went from 4/32 to 13/32. When the agent does not recognise a yes it asks again and writes nothing.
+- Half of the 96 replies were read while fixing. On the other half, real yeses acted on went from 4/32 to 13/32, then to 21/32. When the agent does not recognise a yes it asks again and writes nothing. The weakest spot is a long, chatty yes to a corrected address (0 of 8 in that half): the model never sees those replies, for privacy.
 - The hard set shows what the model adds. Some of its cases led to fixes, so it is no longer fully unseen. The first run, before any fixes, scored 28/84 with rules and 81/84 with `gemini-3.1-flash-lite`.
 
 **Failure replay.** We ran all 2,000 failed deliveries against a **fake TMS** that timed out on 20% of writes and returned a 500 on 5%. All 1,216 actions were confirmed after 1,631 attempts, with 0 duplicates.

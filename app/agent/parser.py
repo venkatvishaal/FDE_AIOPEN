@@ -398,6 +398,8 @@ _CONFIRM_YES_RE = re.compile(
 # One word outside them and the message is not a yes, however it starts.
 _WORD_RE = re.compile(r"[a-z']+|[\u0900-\u097f]+|[\u0b80-\u0bff]+|[^\s,.।!\-]", re.IGNORECASE)
 _YES_START = frozenset(
+    "correct right perfect exactly absolutely definitely alright bilkul sahi theek thik pakka "
+    "सही बिल्कुल बिलकुल पक्का கரெக்ட் சரிதான் கண்டிப்பா கண்டிப்பாக நிச்சயமாக நிச்சயமா "
     "yes yess yep yup yea yeah yaa ya ok okay okk okie sure haan han haa ha haanji hanji haji ji "
     "aama aamaa aamaam aamam ama amaam seri sari seringa saringa "
     "हाँ हां हा हाँजी हांजी जी ओके ठीक ஆம் ஆமா ஆமாம் ஆமாங்க சரி சரிங்க ஓகே".split()
@@ -413,7 +415,7 @@ _YES_AGREE = _YES_START | frozenset(
     "धन्यवाद शुक्रिया कन्फर्म सब लिखा लिखी "
     "idhu idhuthaan idhudhaan idhaan adhu adhaan adhuthaan thaan dhaan crt nandri anna thambi "
     "இது இதுதான் இதான் இதுதாங்க அது அதுதான் அதான் அதேதான் தான் சரிதான் சரியாக இருக்கு "
-    "உள்ளது கரெக்ட் கரெக்டா நன்றி அண்ணா தம்பி சார் மேடம் கண்டிப்பா கண்டிப்பாக".split()
+    "உள்ளது கரெக்ட் கரெக்டா நன்றி அண்ணா தம்பி சார் மேடம் ஐயா அம்மா boss bro yaar ".split()
 )
 _YES_DO = frozenset(
     "do go ahead book proceed update kar kr karo kardo krdo kardo kijiye dijiye dijie dein do "
@@ -421,7 +423,10 @@ _YES_DO = frozenset(
     "pannunga pannidunga pannidunga pannu seinga appadiye apdiye "
     "பண்ணுங்க பண்ணிடுங்க பண்ணுங்கள் செய்யுங்க செய்யுங்கள் அப்படியே".split()
 )
-_YES_ADDRESS = frozenset("address adress addres pata पता एड्रेस मुगवरी முகவரி அட்ரஸ் அட்ரெஸ்".split())
+_YES_ADDRESS = frozenset(
+    "address adress addres addr pata पता एड्रेस मुगवरी முகவரி அட்ரஸ் அட்ரெஸ் same isi issi usi "
+    "इसी उसी இந்த அதே இதே".split()
+)
 # A wish for the courier changes nothing in the booking. It is not passed on.
 _YES_REMARK_RE = re.compile(
     r"\b(?:and\s+|but\s+)?(?:please\s+|pls\s+|plz\s+|just\s+)*(?:"
@@ -436,6 +441,9 @@ _YES_REMARK_RE = re.compile(
     r"(?:कॉल|फोन|फ़ोन)\s+करके\s+(?:आना|आइए|आइएगा)|(?:देर|लेट)\s+मत\s+(?:करना|कीजिए|कीजिएगा)|"
     r"(?:टाइम|समय)\s+(?:पर|पे)\s+(?:आना|आइए|आइएगा)|जल्दी)|"
     r"வர(?:ும்|றதுக்கு)?\s*முன்(?:னாடி|னால|பு)?\s+(?:ஒரு\s+)?(?:போன்|கால்)\s+பண்ணுங்க|"
+    r"(?:and\s+)?(?:ring|press)\s+the\s+(?:door\s*)?bell|(?:bell|ghanti)\s+baja\s*(?:dena|do|dijiye)|"
+    r"(?:घंटी|बेल)\s+बजा\s*(?:देना|दो|दीजिए)|"
+    r"(?:வந்ததும்\s+)?(?:காலிங்\s*)?பெல்\s+அடி(?:ங்க|க்க\s+சொல்லுங்க|ச்சிடுங்க)|"
     r"(?:போன்|கால்)\s+பண்ணிட்டு\s+வாங்க|லேட்\s+பண்ணாதீங்க|(?:சீக்கிரம்|டைமுக்கு)(?:\s+வாங்க)?",
     re.IGNORECASE,
 )
@@ -721,7 +729,12 @@ _ECHO = {
     r"wapas\s+(?:le\s+jao|bhej\s+do|kar\s+do)|वापस\s+(?:ले\s+जा(?:ओ|इए)|भेज\s+दो|कर\s+दो)|"
     r"திருப்பி\s+அனுப்புங்கள்",
     "address_update": r"(?:please\s+)?(?:update\s+(?:it|the\s+address)|"
-    r"(?:deliver|send|bring)\s+(?:it\s+)?there)",
+    r"(?:deliver|send|bring)\s+(?:it\s+)?(?:there|here|to\s+(?:this|that|the\s+same)\s+address))|"
+    r"(?:isi|issi|usi|yahi|is)\s+(?:address|adress|pate)\s+(?:pe|par|pr)\s+(?:bhej|bhijwa)\s*(?:do|dijiye|dena)|"
+    r"(?:address|pata)\s+(?:update|change)\s+k(?:a)?r\s*(?:do|dijiye|dena)|"
+    r"(?:इसी|उसी|इस)\s+(?:पते|एड्रेस)\s+(?:पर|पे)\s+(?:भेज|भिजवा)\s*(?:दो|दीजिए|देना)|"
+    r"(?:पता|एड्रेस)\s+(?:अपडेट|बदल)\s+(?:कर\s+)?(?:दो|दीजिए)|"
+    r"(?:இந்த|அதே|இதே)\s+(?:முகவரிக்கு|அட்ரஸுக்கு|அட்ரஸ்க்கு)(?:ே)?\s+(?:அனுப்பு(?:ங்க|ங்கள்)|கொண்டு\s*வாங்க)",
 }
 
 
@@ -729,6 +742,52 @@ def opens_with_plain_yes(text: str) -> bool:
     """A yes the customer wrote, with no "but", "not" or question after it."""
     text = text.replace("’", "'")
     return bool(_OPENS_WITH_YES_RE.search(text)) and not _DOUBT_RE.search(text)
+
+
+# "Done boss, subah theek rahega": agreement anywhere in the reply, in the customer's own words.
+# "Book", "confirm", "agreed" and "proceed" are not here: orders to the bot use them too.
+_AGREES_RE = re.compile(
+    r"(?<![\w\u0900-\u097f\u0b80-\u0bff'])(?:"
+    r"yes|yess|yep|yup|yeah|yea|ya|yaa|ok|okk|okay|okie|sure|correct|right|fine|great|perfect|done|cool|super|superb|"
+    r"alright|all\s+(?:right|good)|sounds\s+good|go\s+(?:ahead|for\s+it)|works|absolutely|definitely|of\s+course|"
+    r"exactly|do\s+the\s+needful|"
+    r"haan|han|haa|ha|haanji|hanji|ji|sahi|theek|thik|bilkul|pakka|chalega|badhiya|manzoor|"
+    r"(?:kar|kr|laga|bhej|bhijwa)\s*(?:do|dijiye|dena|de)|krdo|le\s+jao|aa\s*jao|"
+    r"हाँ|हां|हाँजी|हांजी|जी|ठीक|सही|ओके|बिल्कुल|बिलकुल|पक्का|चलेगा|बढ़िया|मंज़ूर|मंजूर|दीजिए|दीजिये|दो|"
+    r"aamaa?m?|seri|seringa|saringa|appadiye|pannunga|pannidunga|anuppunga|kandippa(?:ga)?|"
+    r"ஆம்|ஆமா|ஆமாம்|ஆமாங்க|சரி|சரிங்க|சரிதான்|ஓகே|கரெக்ட்|கண்டிப்பா(?:க)?|நிச்சயமா(?:க)?|அப்படியே|"
+    r"பண்ணுங்க|பண்ணிடுங்க|அனுப்புங்க|அனுப்புங்கள்|செய்யுங்க(?:ள்)?)"
+    r"(?![\w\u0900-\u097f\u0b80-\u0bff])",
+    re.IGNORECASE,
+)
+_HALF_YES_RE = re.compile(
+    r"\b(?:actually|almost|otherwise|rather|except|hold\s+on|wrong|half|galat|aadha|adha|pathi|paathi)\b|"
+    r"गलत|आधा|தப்பு|பாதி|வெயிட்|பேசிட்டு|[\u0b80-\u0bff]+(?:னா|ட்டா)(?![\u0b80-\u0bff])",  # "if", "wait"
+    re.IGNORECASE,
+)
+# "Yes, I don't need it" agrees to a return. "Return nahi chahiye" does not.
+_NOT_WANTED_RE = re.compile(
+    r"\bcancel\b(?=.*\b(?:back|wapas|wapis)\b)|"
+    r"\b(?:(?:do\s*n[o']?t|don't|no\s+longer)\s+(?:need|want)\s+(?:it|this)(?:\s+(?:anymore|now))?(?!\s+\w)|"
+    r"(?<!return )(?<!cancel )(?<!wapas )nahi[n]?\s+chahiye|kaam\s+ka\s+nahi[n]?)\b|"
+    r"(?<!वापस )(?<!रिटर्न )नहीं\s+चाहिए",
+    re.IGNORECASE,
+)
+
+
+def agrees_in_own_words(text: str, action_type: str) -> bool:
+    """A word of agreement and no doubt. Not a yes yet: the model must read it as one too."""
+    text = re.sub(r"([a-z])\1{2,}", r"\1\1", text.replace("’", "'"), flags=re.IGNORECASE)
+    text = re.sub("[👍👌✅]", " ok ", text)
+    if action_type == "rto":
+        text = _NOT_WANTED_RE.sub(" ", text)
+    return (
+        len(text.split()) <= 15
+        and not re.match(r"\W*ha\W+ha\b", text, re.IGNORECASE)
+        and not _DOUBT_RE.search(text)
+        and not _HALF_YES_RE.search(text)
+        and bool(_AGREES_RE.search(text))
+    )
 
 
 def yes_stands_alone(text: str) -> bool:
@@ -757,11 +816,54 @@ _TAKE_BACK_RE = re.compile(
 )
 
 
+# The model never sees a reply to an address question, so these rules decide alone: every word must
+# be known. Taken out first: "no change needed" and "send it", which add nothing to a yes.
+_ADDRESS_EXTRA_RE = re.compile(
+    r"(?<![\w\u0900-\u097f\u0b80-\u0bff])(?:"
+    r"(?:koi\s+)?(?:change|changes|badlav)\s+(?:nahi|nahin)(?:\s+(?:karna|chahiye))?(?:\s+(?:hai|h))?|"
+    r"no\s+changes?(?:\s+(?:needed|required))?|nothing\s+to\s+change|"
+    r"कोई\s+बदलाव\s+नहीं(?:\s+(?:करना|चाहिए))?(?:\s+है)?|"
+    r"(?:deliver|delivery|bhej|bhijwa)\s*(?:kar|kr|karwa)?\s*(?:do|dijiye|dena|de)|"
+    r"(?:please\s+|pls\s+)?(?:deliver|send|bring)(?:\s+(?:it|here|there|now))*|you\s+can\s+(?:come|deliver|send)|"
+    r"(?:aap\s+)?aa\s*(?:jao|jaiye|jana|sakte\s+(?:ho|hai|hain))|"
+    r"(?:डिलीवर|डिलीवरी|भेज|भिजवा)\s*(?:कर|करवा)?\s*(?:दो|दीजिए|दीजिये|देना)|(?:आप\s+)?आ\s*(?:जाओ|जाइए|सकते\s+हैं)|"
+    r"(?:டெலிவரி\s+)?(?:பண்ணுங்க|பண்ணிடுங்க)|அனுப்பு(?:ங்க|ங்கள்)|அனுப்பிடுங்க|வந்துருங்க|வந்திடுங்க|(?:கொண்டு\s*)?வாங்க"
+    r")(?![\w\u0900-\u097f\u0b80-\u0bff])",
+    re.IGNORECASE,
+)
+_ADDRESS_WORDS = (
+    _YES_AGREE
+    | _YES_ADDRESS
+    | frozenset(
+        "यस एस done okk are mera meri mere hamara humara apna apni ghar home house our "
+        "wala wali wale "
+        "hi ke paas ka to toh bas only मेरा मेरी हमारा घर वाला वाली ही के पास का तो बस "
+        "எல்லாம் எல்லாமே சரியா சரியான என் என்னோட எங்க வீடு வீட்டு இருக்குங்க".split()
+    )
+)
+_ADDRESS_AGREES = frozenset(
+    "yes yess yep yup yea yeah yaa ya ok okay okk okie sure haan han haa haanji hanji ji correct "
+    "right perfect exactly fine good great sahi shi theek thik aama aamaa aamaam aamam "
+    "seri sari crt "
+    "हाँ हां हाँजी हांजी जी यस ठीक सही ओके "
+    "ஆம் ஆமா ஆமாம் ஆமாங்க சரி சரிங்க சரிதான் சரியா சரியாக ஓகே கரெக்ட் கரெக்டா".split()
+)
+
+
 def is_yes_repeating_address(text: str, line1: str, landmark: str | None, pincode: str) -> bool:
     """ "Yes, flat 12 Lake Road is right": a yes once the address we read back is taken out."""
     own = set(re.findall(r"[^\W_]+", f"{line1} {landmark or ''} {pincode} pincode near".lower()))
     rest = re.sub(r"[^\W_]+", lambda m: "" if m[0].lower() in own else m[0], text)
-    return bool(_OPENS_WITH_YES_RE.search(rest)) and is_confirm_yes(rest)
+    if _OPENS_WITH_YES_RE.search(rest) and is_confirm_yes(rest):
+        return True
+    rest = _ADDRESS_EXTRA_RE.sub(" ", _YES_REMARK_RE.sub(" ", rest.lower().replace("।", " ")))
+    rest = re.sub(r"([a-z])\1{2,}", r"\1\1", rest)
+    words = _WORD_RE.findall(rest)
+    return (
+        words[:2] != ["is", "it"]
+        and any(w in _ADDRESS_AGREES for w in words)
+        and all(w in _ADDRESS_WORDS for w in words)
+    )
 
 
 def wants_it_brought(text: str) -> bool:

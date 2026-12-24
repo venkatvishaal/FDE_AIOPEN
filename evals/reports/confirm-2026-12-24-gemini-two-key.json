@@ -1,0 +1,14 @@
+{
+  "date": "2026-12-24",
+  "provider": "gemini",
+  "model": "gemini-3.5-flash-lite",
+  "violations": 0,
+  "set": "confirm",
+  "note": "Two-key yes rule. Odd ids were read while fixing, even ids were not (except CONFIRM066). Even ids scored 20/32 at the code freeze, with 5 failed model calls; 21/32 after those were repeated and the address rules were extended from confirm_b.",
+  "yes_total": 64,
+  "yes_ok": 52,
+  "even_ids_yes_ok": 21,
+  "even_ids_yes_total": 32,
+  "hedged_total": 32,
+  "hedged_held": 32
+}

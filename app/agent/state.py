@@ -9,6 +9,7 @@ from app.agent.address import ParsedAddress, parse_address, text_after_pincode
 from app.agent.dates import SundayConflict, calendar_date, resolve
 from app.agent.language import customer_language
 from app.agent.parser import (
+    agrees_in_own_words,
     is_yes_naming_a_slot,
     is_yes_repeating_address,
     is_yes_repeating_offer,
@@ -18,7 +19,7 @@ from app.agent.parser import (
     yes_stands_alone,
 )
 from app.agent.replies import date_label, reason_label, render_safe, slot_label
-from app.llm.client import LLMClient
+from app.llm.client import LLMClient, ModelIntent
 from app.policy.brands import brand_allows, brand_language
 from app.policy.gate import Allow, Ask, GateDecision, Handoff, decide, find_conflict
 
@@ -219,6 +220,17 @@ def _opt_out(conv: AgentState, now: datetime, enqueue_fn: ActionEnqueuer | None)
     reply = _execute_action(conv, decision.action, enqueue_fn)
     conv.bot_messages.append(reply)
     return [reply]
+
+
+def _asked_for(pending: dict[str, Any] | None) -> str | None:
+    """Our question in fixed words for the model: no date, address or name."""
+    if pending is None:
+        return None
+    return {
+        "reattempt": f"deliver on the offered day, in the {pending.get('slot')}",
+        "prepaid": "switch from cash on delivery to online payment",
+        "rto": "send the parcel back to the brand and cancel the delivery",
+    }.get(pending["type"])
 
 
 def _decide_slot(
@@ -483,13 +495,15 @@ def handle_turn(
 
     pending = conv.pending_action if conv.state == "awaiting_confirm" else None
 
-    def same_slot() -> bool:
+    def same_slot(read: ModelIntent | None = None) -> bool:
+        """The day and slot in this reply, by the rules and by the model, are the ones on offer."""
+        no_day = day_offset is weekday is named is None
         decision = _decide_slot(
             conv,
             now,
-            day_offset=day_offset,
-            weekday=weekday,
-            slot=slot,
+            day_offset=read.day_offset if read and no_day else day_offset,
+            weekday=read.weekday if read and no_day else weekday,
+            slot=slot or (read.slot if read else None),
             refused_day=parsed.refused_day,
             named=named,
         )
@@ -507,6 +521,17 @@ def handle_turn(
     ):
         intent = "confirm_yes"
 
+    # "Yes that's perfect, book that": the yes is the customer's own word. The rules or the model
+    # only tell us that the rest asks for the action already on offer, and nothing else.
+    def yes_to_offer() -> bool:
+        return (
+            pending is not None
+            and pending["type"] != "address_update"
+            and ACTION_OF_INTENT.get(intent) == pending["type"]
+            and opens_with_plain_yes(text)
+            and (intent != "reattempt" or same_slot())
+        )
+
     # Call model ONLY when fast parser is not sure (confidence < 0.7).
     llm_failed = False
     asked_again = False
@@ -522,7 +547,16 @@ def handle_turn(
         and "date" in conv.partial_slot
         and len(text.split()) <= 5
     )
-    if parsed.confidence < 0.7 and intent != "confirm_yes" and not completes_day:
+    # "Tomorrow morning is perfect, go ahead" repeats the offer: ask the model if it is a yes.
+    may_agree = (
+        pending is not None
+        and pending["type"] != "address_update"
+        and ACTION_OF_INTENT.get(intent, intent) in {"unclear", pending["type"]}
+        and agrees_in_own_words(text, pending["type"])
+        and not (parsed.confidence >= 0.7 and yes_to_offer())
+    )
+    sure = parsed.confidence >= 0.7
+    if (not sure or may_agree) and intent != "confirm_yes" and (may_agree or not completes_day):
         if llm_client is not None:
             # The firewall cannot recognise every address, so the model sees no message
             # while one is expected. We ask once more, then hand over to the desk.
@@ -532,7 +566,10 @@ def handle_turn(
                 None
                 if expects_address
                 else llm_client.classify(
-                    conv.reason_code, [text] if address_given else conv.customer_turns, pii=pii
+                    conv.reason_code,
+                    [text] if address_given else conv.customer_turns,
+                    pii=pii,
+                    asked=_asked_for(pending),
                 )
             )
             if model_res is not None:
@@ -550,6 +587,21 @@ def handle_turn(
                     in {pending["type"], "confirm_yes"}
                 ):
                     read = "confirm_yes"
+                # Two keys: the customer's own word of agreement, and the model, which knows the
+                # question, reads the whole reply as a yes to it or as the same request again.
+                # Neither is enough alone.
+                if (
+                    may_agree
+                    and pending
+                    and ACTION_OF_INTENT.get(model_res.intent, model_res.intent)
+                    in {pending["type"], "confirm_yes"}
+                    and (
+                        same_slot(model_res)
+                        if pending["type"] == "reattempt"
+                        else not (slot or model_res.slot)  # "ok, and come in the evening"
+                    )
+                ):
+                    read = "confirm_yes"
                 # The model only fills in the day or slot that the rules did not find.
                 if read != "unclear" or intent != "reattempt":
                     intent = read
@@ -557,7 +609,7 @@ def handle_turn(
                         day_offset, weekday = model_res.day_offset, model_res.weekday
                     slot = slot or model_res.slot
             else:
-                llm_failed = llm_client.provider != "off"
+                llm_failed = llm_client.provider != "off" and not sure
                 # One bad minute at the model must not cost a customer their chat: ask once more.
                 # A chat that used up its model answers (cap 0) gets no extra round.
                 can_ask = expects_address or llm_client.daily_cap > 0
@@ -573,15 +625,7 @@ def handle_turn(
     if not llm_failed:
         conv.asked_again = asked_again
 
-    # "Yes that's perfect, book that": the yes is the customer's own word. The model only
-    # tells us that the rest asks for the action already on offer, and nothing else.
-    if (
-        pending
-        and pending["type"] != "address_update"
-        and ACTION_OF_INTENT.get(intent) == pending["type"]
-        and opens_with_plain_yes(text)
-        and (intent != "reattempt" or same_slot())
-    ):
+    if yes_to_offer():
         intent = "confirm_yes"
 
     # A return is final, so a yes that may mean "yes, bring it" gets the question again.

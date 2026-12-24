@@ -19,6 +19,7 @@ logger = logging.getLogger(__name__)
 # Each has its own free limits, so one takes over when the other is full or failing.
 FREE_GEMINI_MODELS = ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite")
 PROMPT_PATH = Path(__file__).resolve().parent / "prompts" / "classify_v1.txt"
+CONFIRM_PATH = PROMPT_PATH.with_name("confirm_v1.txt")
 
 
 class ModelIntent(BaseModel):
@@ -49,6 +50,11 @@ class ModelIntent(BaseModel):
 @lru_cache(maxsize=1)
 def load_system_prompt() -> str:
     return PROMPT_PATH.read_text(encoding="utf-8")
+
+
+@lru_cache(maxsize=1)
+def load_confirm_prompt() -> str:
+    return CONFIRM_PATH.read_text(encoding="utf-8")
 
 
 def _extract_json(raw: str) -> dict[str, Any]:
@@ -147,19 +153,21 @@ class LLMClient:
         customer_turns: list[str],
         *,
         pii: Mapping[str, Any] | None = None,
+        asked: str | None = None,
     ) -> ModelIntent | None:
         """Classify masked turns. Returns None on off, cap hit, firewall block, or error."""
         if self.provider == "off":
             return None
 
         try:
-            masked_prompt, _ = prepare_payload(reason_code, customer_turns, pii=pii)
+            masked_prompt, _ = prepare_payload(reason_code, customer_turns, pii=pii, asked=asked)
             # Redundant egress check right before cache/transport.
             assert_safe_for_llm(masked_prompt)
         except FirewallBlocked as exc:
             logger.warning(json.dumps({"event": "llm_firewall_blocked", "reason": exc.reason}))
             return None
 
+        system_prompt = self.system_prompt + (f"\n{load_confirm_prompt()}" if asked else "")
         for model in self.models:
             cached = self.cache.get(prompt_hash(masked_prompt, model), model)
             if cached is not None:
@@ -180,16 +188,16 @@ class LLMClient:
         for attempt, model in enumerate((usable[0], usable[-1])):
             try:
                 if self._transport_fn is not None:
-                    raw, in_tok, out_tok = self._transport_fn(self.system_prompt, masked_prompt)
+                    raw, in_tok, out_tok = self._transport_fn(system_prompt, masked_prompt)
                 elif self.provider == "gemini":
                     if not self.api_key:
                         return None
                     raw, in_tok, out_tok = _call_gemini(
-                        model, self.api_key, self.system_prompt, masked_prompt
+                        model, self.api_key, system_prompt, masked_prompt
                     )
                 elif self.provider == "ollama":
                     raw, in_tok, out_tok = _call_ollama(
-                        self.ollama_url, model, self.system_prompt, masked_prompt
+                        self.ollama_url, model, system_prompt, masked_prompt
                     )
                 else:
                     return None

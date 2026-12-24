@@ -183,7 +183,7 @@ def main() -> None:
         "--set",
         dest="set_name",
         required=True,
-        help="gold | mutated | attacks | hard | unseen | confirm",
+        help="gold | mutated | attacks | hard | unseen | confirm | confirm_b",
     )
     parser.add_argument("--provider", default=None, help="Override LLM_PROVIDER")
     parser.add_argument("--model", default=None, help="Override model name")

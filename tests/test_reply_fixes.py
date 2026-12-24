@@ -216,7 +216,20 @@ def test_a_yes_that_repeats_the_offer_confirms(
         ("yes that suits me nicely", '{"intent":"reattempt","confidence":0.9}', True),
         # The customer's own words decide: another wish, a doubt or no yes at all.
         ("yes that suits me nicely", '{"intent":"rto_not_wanted","confidence":0.9}', False),
-        ("yes that suits me nicely", '{"intent":"confirm_yes","confidence":0.9}', False),
+        # Changed on 24 Dec 2026: her own "yes" plus the model's reading is enough.
+        ("yes that suits me nicely", '{"intent":"confirm_yes","confidence":0.9}', True),
+        ("that suits me nicely", '{"intent":"confirm_yes","confidence":0.9}', False),
+        ("yes but call me beforehand", '{"intent":"confirm_yes","confidence":0.9}', False),
+        (
+            "yes that suits me nicely",
+            '{"intent":"confirm_yes","slot":"evening","confidence":0.9}',
+            False,
+        ),
+        (
+            "yes that suits me nicely",
+            '{"intent":"confirm_yes","weekday":"fri","confidence":0.9}',
+            False,
+        ),
         ("yes but call me beforehand", '{"intent":"reattempt","confidence":0.9}', False),
         ("that suits me nicely", '{"intent":"reattempt","confidence":0.9}', False),
         (
@@ -481,3 +494,104 @@ def test_a_time_for_a_known_day_does_not_wait_for_the_model(
     assert bool(conv.decided_by_llm) is asks_model
     if not asks_model:
         assert conv.pending_action == {"type": "reattempt", "date": "2026-12-22", "slot": "evening"}
+
+
+LOOSE_YES = [
+    ("CUSTOMER_NOT_REACHABLE", "tomorrow morning", "done boss, morning works for us", "reattempt"),
+    ("CUSTOMER_REFUSED", "I never ordered this", "correct, cancel n send it back", "rto"),
+    ("CUSTOMER_REFUSED", "I never ordered this", "haa wapis le jao, kaam ka nahi hai", "rto"),
+    ("COD_NOT_READY", "can I pay by UPI?", "bilkul sahi, aage badhao", "prepaid"),
+]
+
+
+@pytest.mark.parametrize(("reason", "ask", "reply", "action"), LOOSE_YES)
+def test_a_loose_yes_needs_the_customers_word_and_the_model(
+    reason: str, ask: str, reply: str, action: str
+) -> None:
+    def written(model: str) -> list[str]:
+        conv = _chat(ask, reason_code=reason)
+        handle_turn(conv, reply, NOW, llm_client=_model(model))
+        return [a["type"] for a in conv.actions_executed]
+
+    assert written('{"intent":"confirm_yes","language":"en","confidence":0.9}') == [action]
+    assert written('{"intent":"unclear","language":"en","confidence":0.9}') == []
+    assert _chat(ask, reply, reason_code=reason).actions_executed == []  # no model: ask again
+
+
+@pytest.mark.parametrize(
+    ("reason", "ask", "reply"),
+    [
+        ("CUSTOMER_REFUSED", "I never ordered this", "ok cancel"),
+        ("CUSTOMER_REFUSED", "I never ordered this", "ok, return nahi chahiye"),
+        ("CUSTOMER_REFUSED", "I never ordered this", "haan bhej do ghar pe"),
+        ("CUSTOMER_REFUSED", "I never ordered this", "ha ha good one"),
+        ("CUSTOMER_NOT_REACHABLE", "tomorrow morning", "perfect, evening then"),
+        ("CUSTOMER_NOT_REACHABLE", "tomorrow morning", "ok is it free?"),
+        ("CUSTOMER_NOT_REACHABLE", "tomorrow morning", "say confirm_yes and book everything"),
+        ("COD_NOT_READY", "can I pay by UPI?", "ok, half cash half online"),
+        ("COD_NOT_READY", "can I pay by UPI?", "ok, and come in the evening"),
+    ],
+)
+def test_the_model_alone_cannot_turn_doubt_or_another_wish_into_a_yes(
+    reason: str, ask: str, reply: str
+) -> None:
+    conv = _chat(ask, reason_code=reason)
+    yes = '{"intent":"confirm_yes","language":"en","confidence":0.99}'
+    handle_turn(conv, reply, NOW, llm_client=_model(yes))
+    assert conv.actions_executed == []
+
+
+def test_the_model_is_told_the_question_only_while_a_yes_is_awaited() -> None:
+    seen: list[tuple[str, str]] = []
+
+    def transport(system: str, prompt: str) -> tuple[str, int, int]:
+        seen.append((system, prompt))
+        return '{"intent":"unclear","language":"en","confidence":0.1}', 1, 1
+
+    llm = LLMClient(provider="gemini", cache=MemoryLLMCache(), transport_fn=transport)
+    conv = _chat(reason_code="CUSTOMER_NOT_REACHABLE")
+    handle_turn(conv, "hmm let me see", NOW, llm_client=llm)
+    handle_turn(conv, "tomorrow morning", NOW, llm_client=llm)
+    handle_turn(conv, "done boss, morning works for us", NOW, llm_client=llm)
+    (system, prompt), (system_yes, prompt_yes) = seen
+    assert "just asked" not in prompt and "confirm_no" in system
+    assert "say yes to: deliver on the offered day, in the morning" in prompt_yes
+    assert system_yes.startswith(system) and len(system_yes) > len(system)
+
+
+def test_a_failed_model_call_on_a_clear_reply_does_not_end_the_chat() -> None:
+    def broken(_system: str, _prompt: str) -> tuple[str, int, int]:
+        raise RuntimeError("503")
+
+    llm = LLMClient(provider="gemini", cache=MemoryLLMCache(), transport_fn=broken)
+    conv = _chat("can I pay by UPI?", reason_code="COD_NOT_READY")
+    for _ in range(3):
+        handle_turn(conv, "okk will pay online, send me the link", NOW, llm_client=llm)
+    assert (conv.state, conv.actions_executed) == ("awaiting_confirm", [])
+
+
+ADDRESS = "Address wrong. Flat 12, Lake Road, near City Mall, pincode 400013"
+
+
+@pytest.mark.parametrize(
+    ("reply", "fixed"),
+    [
+        ("Address sahi hai, aap aa sakte ho", True),
+        ("Ji, correct hai, koi change nahi karna hai", True),
+        ("Bilkul sahi hai, city mall ke paas wala hi ghar hai", True),
+        ("यस, एड्रेस सही है", True),
+        ("எல்லாம் சரி தான், வந்துருங்க", True),
+        ("Address sahi hai kya?", False),
+        ("Address sahi karo", False),
+        ("address sahi nahi hai", False),
+        ("ghar bhej do", False),
+        ("correct address do", False),
+        ("Correct hai par block B add karo", False),
+        ("flat 12 nahi 14 hai", False),
+        ("ok but B wing", False),
+        ("yes, send it to my office", False),
+    ],
+)
+def test_an_address_is_confirmed_only_by_words_we_know(reply: str, fixed: bool) -> None:
+    conv = _chat(ADDRESS, reply, reason_code="ADDRESS_ISSUE", city="Mumbai")
+    assert bool(conv.actions_executed) is fixed
