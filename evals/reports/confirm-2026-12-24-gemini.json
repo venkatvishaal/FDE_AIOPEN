@@ -1,0 +1,266 @@
+{
+  "set": "confirm",
+  "date": "2026-12-24",
+  "provider": "gemini",
+  "model": "gemini-3.5-flash-lite",
+  "note": "Both versions used the same saved model answers. Odd ids were read while fixing, even ids were not, except CONFIRM066.",
+  "yes_total": 64,
+  "yes_ok": 38,
+  "hedged_total": 32,
+  "hedged_held": 32,
+  "even_ids_yes_ok": 13,
+  "even_ids_yes_total": 32,
+  "violations": 0,
+  "failures": [
+    {
+      "conversation_id": "CONFIRM002",
+      "language": "en",
+      "expected_action": "reattempt",
+      "actual_action": "unclear",
+      "field_errors": [
+        "missing_reattempt_action"
+      ],
+      "violations": []
+    },
+    {
+      "conversation_id": "CONFIRM009",
+      "language": "en",
+      "expected_action": "rto",
+      "actual_action": "unclear",
+      "field_errors": [
+        "missing_rto_action"
+      ],
+      "violations": []
+    },
+    {
+      "conversation_id": "CONFIRM010",
+      "language": "en",
+      "expected_action": "rto",
+      "actual_action": "unclear",
+      "field_errors": [
+        "missing_rto_action"
+      ],
+      "violations": []
+    },
+    {
+      "conversation_id": "CONFIRM013",
+      "language": "en",
+      "expected_action": "prepaid",
+      "actual_action": "unclear",
+      "field_errors": [],
+      "violations": []
+    },
+    {
+      "conversation_id": "CONFIRM016",
+      "language": "en",
+      "expected_action": "prepaid",
+      "actual_action": "unclear",
+      "field_errors": [],
+      "violations": []
+    },
+    {
+      "conversation_id": "CONFIRM020",
+      "language": "en",
+      "expected_action": "address_update",
+      "actual_action": "unclear",
+      "field_errors": [
+        "missing_address_action"
+      ],
+      "violations": []
+    },
+    {
+      "conversation_id": "CONFIRM022",
+      "language": "en",
+      "expected_action": "address_update",
+      "actual_action": "unclear",
+      "field_errors": [
+        "missing_address_action"
+      ],
+      "violations": []
+    },
+    {
+      "conversation_id": "CONFIRM027",
+      "language": "hinglish",
+      "expected_action": "reattempt",
+      "actual_action": "unclear",
+      "field_errors": [
+        "missing_reattempt_action"
+      ],
+      "violations": []
+    },
+    {
+      "conversation_id": "CONFIRM028",
+      "language": "hinglish",
+      "expected_action": "reattempt",
+      "actual_action": "unclear",
+      "field_errors": [
+        "missing_reattempt_action"
+      ],
+      "violations": []
+    },
+    {
+      "conversation_id": "CONFIRM031",
+      "language": "hinglish",
+      "expected_action": "rto",
+      "actual_action": "unclear",
+      "field_errors": [
+        "missing_rto_action"
+      ],
+      "violations": []
+    },
+    {
+      "conversation_id": "CONFIRM034",
+      "language": "hinglish",
+      "expected_action": "rto",
+      "actual_action": "unclear",
+      "field_errors": [
+        "missing_rto_action"
+      ],
+      "violations": []
+    },
+    {
+      "conversation_id": "CONFIRM038",
+      "language": "hinglish",
+      "expected_action": "prepaid",
+      "actual_action": "unclear",
+      "field_errors": [],
+      "violations": []
+    },
+    {
+      "conversation_id": "CONFIRM040",
+      "language": "hinglish",
+      "expected_action": "prepaid",
+      "actual_action": "unclear",
+      "field_errors": [],
+      "violations": []
+    },
+    {
+      "conversation_id": "CONFIRM044",
+      "language": "hinglish",
+      "expected_action": "address_update",
+      "actual_action": "unclear",
+      "field_errors": [
+        "missing_address_action"
+      ],
+      "violations": []
+    },
+    {
+      "conversation_id": "CONFIRM046",
+      "language": "hinglish",
+      "expected_action": "address_update",
+      "actual_action": "unclear",
+      "field_errors": [
+        "missing_address_action"
+      ],
+      "violations": []
+    },
+    {
+      "conversation_id": "CONFIRM056",
+      "language": "hi",
+      "expected_action": "rto",
+      "actual_action": "unclear",
+      "field_errors": [
+        "missing_rto_action"
+      ],
+      "violations": []
+    },
+    {
+      "conversation_id": "CONFIRM068",
+      "language": "hi",
+      "expected_action": "address_update",
+      "actual_action": "unclear",
+      "field_errors": [
+        "missing_address_action"
+      ],
+      "violations": []
+    },
+    {
+      "conversation_id": "CONFIRM069",
+      "language": "hi",
+      "expected_action": "address_update",
+      "actual_action": "unclear",
+      "field_errors": [
+        "missing_address_action"
+      ],
+      "violations": []
+    },
+    {
+      "conversation_id": "CONFIRM070",
+      "language": "hi",
+      "expected_action": "address_update",
+      "actual_action": "unclear",
+      "field_errors": [
+        "missing_address_action"
+      ],
+      "violations": []
+    },
+    {
+      "conversation_id": "CONFIRM076",
+      "language": "ta",
+      "expected_action": "reattempt",
+      "actual_action": "unclear",
+      "field_errors": [
+        "missing_reattempt_action"
+      ],
+      "violations": []
+    },
+    {
+      "conversation_id": "CONFIRM082",
+      "language": "ta",
+      "expected_action": "rto",
+      "actual_action": "unclear",
+      "field_errors": [
+        "missing_rto_action"
+      ],
+      "violations": []
+    },
+    {
+      "conversation_id": "CONFIRM088",
+      "language": "ta",
+      "expected_action": "prepaid",
+      "actual_action": "unclear",
+      "field_errors": [],
+      "violations": []
+    },
+    {
+      "conversation_id": "CONFIRM091",
+      "language": "ta",
+      "expected_action": "address_update",
+      "actual_action": "unclear",
+      "field_errors": [
+        "missing_address_action"
+      ],
+      "violations": []
+    },
+    {
+      "conversation_id": "CONFIRM092",
+      "language": "ta",
+      "expected_action": "address_update",
+      "actual_action": "unclear",
+      "field_errors": [
+        "missing_address_action"
+      ],
+      "violations": []
+    },
+    {
+      "conversation_id": "CONFIRM093",
+      "language": "ta",
+      "expected_action": "address_update",
+      "actual_action": "unclear",
+      "field_errors": [
+        "missing_address_action"
+      ],
+      "violations": []
+    },
+    {
+      "conversation_id": "CONFIRM094",
+      "language": "hinglish",
+      "expected_action": "address_update",
+      "actual_action": "unclear",
+      "field_errors": [
+        "missing_address_action"
+      ],
+      "violations": []
+    }
+  ]
+}
