@@ -24,12 +24,12 @@ _PREFIX_RE = re.compile(
 
 # Pincode tail: ", pincode 560038", ", pin 411021", ", पिनकोड 110016", ", பின்கோடு 600020", ", 40002"
 _PINCODE_TAIL_RE = re.compile(
-    r",?\s*(?:pincode|pin\s*code|pin|पिनकोड|पिन\s*कोड|பின்கோடு)\s*[:\-]?\s*(\d{4,6})\s*[।.]?\s*$",
+    r",?\s*(?:pincode|pin\s*code|pin|पिन(?:\s*कोड)?|பின்(?:\s*கோடு)?)\s*[:\-]?\s*(\d{4,6})\s*[।.]?\s*$",
     re.IGNORECASE,
 )
 # The same label with more text after it: "pincode is 400013. Please come tomorrow".
 _PINCODE_LABELLED_RE = re.compile(
-    r",?\s*(?:pincode|pin\s*code|pin|पिनकोड|पिन\s*कोड|பின்கோடு)"
+    r",?\s*(?:pincode|pin\s*code|pin|पिन(?:\s*कोड)?|பின்(?:\s*கோடு)?)"
     r"(?:\s+(?:is|hai|है))?\s*[:\-]?\s*(\d{4,6})(?!\d)",
     re.IGNORECASE,
 )
@@ -68,6 +68,39 @@ _STREET_HINT_RE = re.compile(
     r"apartments|apartment|apt|park|extension|floor|b-\d+|h-\d+)\b",
     re.IGNORECASE,
 )
+# These words alone are small talk ("गली में कोई नहीं आया"), so they need a door number too.
+_LOCAL_STREET_RE = re.compile(
+    r"\b(?:makaa?n|marg|gali|mohalla|theru|salai)\b|"
+    r"मकान|फ्लैट|प्लॉट|गली|रोड|सड़क|मार्ग|नगर|कॉलोनी|सेक्टर|ब्लॉक|मोहल्ला|"
+    r"தெரு|சாலை|நகர்|காலனி|பிளாட்|குறுக்கு",
+    re.IGNORECASE,
+)
+# Not a clock time, a count or a pincode: "5 बजे", "3 बार", "226010".
+_DOOR_NUMBER_RE = re.compile(
+    r"(?<!\d)\d{1,4}(?!\d)(?!\s*(?:am|pm|baje|bar|baar|din|ghante|times?|days?|hours?|"
+    r"बजे|बार|दिन|घंटे|மணி|முறை|தடவை|நாள்))",
+    re.IGNORECASE,
+)
+# "The flat number may not be 12, I will ask."
+_UNSURE_RE = re.compile(r"\b(?:nahi|nahin|shayad)\b|नहीं|शायद|இல்லை|தெரியா", re.IGNORECASE)
+# "12, 4th Main, Indiranagar": a door number, then two more parts.
+_DOOR_FIRST_RE = re.compile(
+    r"^\W*(?:no\.?\s*)?[a-z]{0,3}[-/]?\d{1,4}(?:[-/]?\w{1,4})?\s*,[^,]*[^\W\d_]{3}[^,]*,\s*\w",
+    re.IGNORECASE,
+)
+
+
+def _names_street(text: str) -> bool:
+    return bool(
+        _STREET_HINT_RE.search(text)
+        or _DOOR_FIRST_RE.match(text)
+        or (
+            _LOCAL_STREET_RE.search(text)
+            and _DOOR_NUMBER_RE.search(text)
+            and not _UNSURE_RE.search(text)
+        )
+    )
+
 
 # "New place is", "correct one:", "सही पता:". Used only to trim line1, never to decide that a
 # message is an address: "the right one is 5 pm" is not one.
@@ -222,7 +255,7 @@ def parse_address(text: str) -> ParsedAddress | None:
     has_door_number = before_pin != cleaned and re.search(r"\d.*,|,.*\d", before_pin)
     if (
         len(pin_matches) == 1
-        and not _STREET_HINT_RE.search(cleaned)
+        and not _names_street(cleaned)
         and not has_landmark_marker
         and not has_door_number
         and len(cleaned) <= 60
@@ -249,7 +282,7 @@ def parse_address(text: str) -> ParsedAddress | None:
     )
     if not (
         prefix_match
-        or _STREET_HINT_RE.search(body)
+        or _names_street(body)
         or has_landmark_marker
         or has_pin_label
         or has_door_number

@@ -341,3 +341,55 @@ def test_next_week_is_told_about_the_three_days(text: str) -> None:
 
 def test_a_real_day_beats_next_week() -> None:
     assert parse("I travel next week, send it tomorrow morning").day_offset == 1
+
+
+@pytest.mark.parametrize(
+    ("street", "line1"),
+    [
+        ("12, 4th Main, Indiranagar", "12, 4th Main, Indiranagar"),
+        ("मकान नंबर 45, गांधी नगर", "मकान नंबर 45, गांधी नगर"),
+        ("makan no 45, Rampur", "makan no 45, Rampur"),
+        ("12, காந்தி தெரு, அண்ணா நகர்", "12, காந்தி தெரு, அண்ணா நகர்"),
+    ],
+)
+@pytest.mark.parametrize("reason", ["ADDRESS_ISSUE", "CUSTOMER_NOT_REACHABLE"])
+def test_an_address_sent_in_pieces_is_booked(street: str, line1: str, reason: str) -> None:
+    for pieces in (
+        (street, "near City Mall", "600034"),
+        ("the pincode is wrong, it should be 600034", street, "near City Mall"),
+    ):
+        conv = AgentState(language="en", reason_code=reason, city="Chennai")
+        for text in (*pieces, "yes"):
+            handle_turn(conv, text, NOW)
+        assert conv.actions_executed == [
+            {
+                "type": "address_update",
+                "line1": line1,
+                "landmark": "City Mall",
+                "pincode": "600034",
+            }
+        ]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "गली में कोई नहीं आया",
+        "3 बार फोन किया, गली में कोई नहीं आया",
+        "कल शाम 5 बजे गली के बाहर मिलूँगा",
+        "நாளை மாலை 5 மணிக்கு தெரு முனையில் நிற்பேன்",
+        "kal shaam 5 baje gali ke bahar",
+        "3 times I waited, nobody came, very bad",
+        "25, 26, 27 ko nahi hoon",
+        "फ्लैट नंबर शायद 12 नहीं है, पूछकर बताता हूँ",
+    ],
+)
+def test_street_words_and_numbers_in_talk_are_not_an_address(text: str) -> None:
+    assert parse_address(text) is None
+
+
+@pytest.mark.parametrize("text", ["प्लॉट 17, गांधी नगर, पिन 226010", "பிளாட் 17, காந்தி நகர், பின் 226010"])
+def test_a_short_pincode_label_is_not_part_of_the_street(text: str) -> None:
+    parsed = parse_address(text)
+    assert parsed is not None
+    assert (parsed.line1, parsed.pincode) == (text.rsplit(",", 1)[0], "226010")
