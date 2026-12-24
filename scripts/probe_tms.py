@@ -63,6 +63,81 @@ def _safe_json(resp: httpx.Response) -> Any:
         return resp.text[:500]
 
 
+def _probe_follow_up(base_url: str, max_calls: int = 30) -> None:
+    """Phase 09: second actions on one parcel, on a new tenant whose key is never printed."""
+    calls = 0
+    key = ""
+
+    def call(method: str, path: str, body: Any = None, idem: str = "") -> Any:
+        nonlocal calls
+        headers = {"Authorization": f"Bearer {key}"} if key else {}
+        if idem:
+            headers["Idempotency-Key"] = idem
+        for _ in range(4):
+            if calls >= max_calls:
+                raise SystemExit(f"Stopped at {max_calls} calls")
+            calls += 1
+            try:
+                resp = client.request(method, path, json=body, headers=headers)
+            except httpx.TransportError as exc:
+                print(f"  {type(exc).__name__}, retrying with the same key")
+                continue
+            if resp.status_code < 500 and resp.status_code != 429:
+                return resp
+            print(f"  {resp.status_code}, retrying with the same key")
+            time.sleep(float(resp.headers.get("Retry-After") or 1))
+        raise SystemExit(f"{method} {path} kept failing")
+
+    def write(awb: str, sub: str, body: Any, idem: str = "") -> None:
+        resp = call("POST", f"/v1/shipments/{awb}/{sub}", body, idem or f"probe-{uuid.uuid4()}")
+        print(f"  POST {sub} -> {resp.status_code} {_safe_json(resp)}")
+
+    def read(awb: str) -> None:
+        print(f"  shipment: {_safe_json(call('GET', f'/v1/shipments/{awb}'))}")
+
+    def parcel() -> str:
+        body = {"reason_code": "ADDRESS_ISSUE", "language": "en", "customer_name": "Probe"}
+        made = call("POST", "/v1/sandbox/ndr", body).json()
+        return str(made.get("awb") or (made.get("ndr") or made.get("data") or {})["awb"])
+
+    first = {"date": _next_valid_date(), "slot": "morning", "note": "probe"}
+    second = {**first, "slot": "evening"}
+    prepaid = {"mode": "prepaid"}
+    address = {"line1": "Flat 9, Probe House", "landmark": "near the park"}
+    address |= {"city": "Mumbai", "pincode": "400013"}
+
+    with httpx.Client(base_url=base_url, timeout=30.0) as client:
+        made = call("POST", "/v1/sandbox/tenants", {"name": "ndr-follow-up-probe"})
+        tenant = made.json()
+        key = next((str(v) for k, v in tenant.items() if "key" in k.lower()), "")
+        if not key:
+            raise SystemExit(f"No key in the tenant reply, fields: {sorted(tenant)}")
+
+        print("(a) slot, then another slot, then prepaid")
+        awb = parcel()
+        write(awb, "reattempt", first)
+        write(awb, "reattempt", second)
+        read(awb)
+        write(awb, "payment-mode", prepaid)
+        read(awb)
+
+        print("(b) address, then slot; (e) the slot's key again with another body")
+        awb, idem = parcel(), f"probe-{uuid.uuid4()}"
+        write(awb, "address", address)
+        write(awb, "reattempt", first, idem)
+        read(awb)
+        write(awb, "reattempt", second, idem)
+        read(awb)
+
+        print("(c, d) prepaid, then slot")
+        awb = parcel()
+        write(awb, "payment-mode", prepaid)
+        read(awb)
+        write(awb, "reattempt", first)
+        read(awb)
+    print(f"calls={calls}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Probe the Dellivery TMS sandbox.")
     parser.add_argument("--discover-only", action="store_true", help="Only fetch docs page /")
@@ -83,9 +158,17 @@ def main() -> None:
         default=50,
         help="Number of GET calls for 5xx test",
     )
+    parser.add_argument(
+        "--follow-up",
+        action="store_true",
+        help="Create a tenant and test second actions on one parcel (at most 30 calls)",
+    )
     args = parser.parse_args()
 
     settings = get_settings()
+    if args.follow_up:
+        _probe_follow_up(settings.TMS_BASE_URL.rstrip("/"))
+        return
     if not settings.TMS_API_KEY:
         raise SystemExit("TMS_API_KEY is empty in .env")
 

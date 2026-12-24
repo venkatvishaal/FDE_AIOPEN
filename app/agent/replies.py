@@ -8,7 +8,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from app.config import get_settings
-from app.policy.brands import brand_config, brand_language
+from app.policy.brands import brand_allows, brand_config, brand_language
 from app.policy.promises import assert_no_promise
 
 MESSAGES_DIR = Path(__file__).resolve().parents[1] / "templates" / "messages"
@@ -77,12 +77,25 @@ _CONFIRMED_KEYS = {
 }
 
 
-def confirmed_text(lang: str, action: dict[str, Any], **facts: Any) -> str | None:
-    """What the customer hears once the TMS has accepted the action. None for an opt-out."""
+def confirmed_text(
+    lang: str, action: dict[str, Any], *, slot_booked: bool, **facts: Any
+) -> str | None:
+    """What the customer hears once the TMS has accepted the action. None for an opt-out.
+
+    A fixed address or payment does not bring the parcel back by itself, so it ends with a
+    question about the day, unless a slot is booked already.
+    """
     key = _CONFIRMED_KEYS.get(action["type"])
     if key is None:
         return None
     if action["type"] == "reattempt":
         facts["date"] = date_label(lang, str(action["date"]))
         facts["slot"] = slot_label(lang, str(action["slot"]))
-    return render_safe(lang, key, **facts)
+    text = render_safe(lang, key, **facts)
+    if (
+        action["type"] in {"address_update", "prepaid"}
+        and not slot_booked
+        and brand_allows(facts.get("brand"), "reattempt")
+    ):
+        text += " " + load_messages(lang)["ask_slot_next"]
+    return text

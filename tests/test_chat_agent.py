@@ -46,6 +46,7 @@ class Chat:
         self.messages: list[dict[str, Any]] = []
         self.writes: list[dict[str, Any]] = []
         self.prompts: list[str] = []
+        self.past: list[dict[str, Any]] = []
         self.model_reply = '{"intent":"unclear","language":"en","confidence":0.1}'
 
         def add(_id: str, direction: str, author: str, text: str) -> dict:
@@ -84,6 +85,7 @@ class Chat:
         monkeypatch.setattr(routes, "list_messages", lambda _id: list(self.messages))
         monkeypatch.setattr(channel, "add_message", add)
         monkeypatch.setattr(routes, "enqueue", enqueue)
+        monkeypatch.setattr(routes, "past_actions", lambda _ndr_id: list(self.past))
         monkeypatch.setattr(routes, "save_agent_turn", save)
         monkeypatch.setattr(routes, "get_pii", lambda _id: pii)
         monkeypatch.setattr(routes, "_llm_client", lambda: llm)
@@ -356,9 +358,53 @@ def test_change_after_a_confirmed_booking_goes_to_the_desk(chat: Chat) -> None:
     assert "already recorded" in thanks and "_" not in thanks
     assert chat.conv["state"] == "resolved"
 
-    chat.say("cancel that, bring it day after tomorrow morning")
+    # The first change is offered, not written. The second belongs to the desk.
+    first = {"type": "reattempt", "date": "2026-12-22", "slot": "evening"}
+    chat.past = [{"action": first, "status": "confirmed"}]
+    assert "Wed 23 Dec (morning)" in chat.say("cancel that, bring it day after tomorrow morning")[0]
+    assert chat.conv["state"] == "awaiting_confirm"
+    assert len(chat.writes) == booked
+
+    second = {"type": "reattempt", "date": "2026-12-23", "slot": "morning"}
+    chat.past = [
+        {"action": first, "status": "superseded"},
+        {"action": second, "status": "confirmed"},
+    ]
+    chat.conv.update(state="resolved", agent_state=None)
+    chat.say("make it evening instead")
     assert (chat.conv["state"], chat.conv["outcome"]) == ("desk", "change_requested")
     assert len(chat.writes) == booked
+
+
+def test_an_unclear_answer_to_the_day_question_reaches_the_model_and_counts(chat: Chat) -> None:
+    chat.conv.update(state="resolved", outcome="address_updated", reason_code="ADDRESS_ISSUE")
+    chat.past = [{"action": {"type": "address_update"}, "status": "confirmed"}]
+    # Part of the address, sent earlier, which no pattern recognises.
+    channel.add_message("c1", "in", "customer", "the blue gate behind Lakshmi stores")
+    text = "whenever the office shuts on the day following this one"
+    assert "already recorded" in chat.say(text)[0]
+    assert (chat.conv["state"], chat.conv["outcome"]) == ("resolved", "address_updated")
+    assert len(chat.prompts) == 1 and "blue gate" not in chat.prompts[0]
+    assert chat.conv["agent_state"]["model_turns"] == 1
+    assert not chat.conv["agent_state"]["in_flight"]
+
+    chat.model_reply = (
+        '{"intent":"reattempt","day_offset":1,"slot":"evening","language":"en","confidence":0.9}'
+    )
+    assert "evening" in chat.say(text + " please")[0]
+    assert (chat.conv["state"], chat.writes) == ("awaiting_confirm", [])
+
+
+def test_asking_for_the_booked_slot_drops_the_other_offer(chat: Chat) -> None:
+    booked = {"type": "reattempt", "date": "2026-12-22", "slot": "evening"}
+    chat.past = [{"action": booked, "status": "confirmed"}]
+    chat.conv.update(state="resolved", outcome="reattempt_scheduled")
+    chat.say("make it morning instead")
+    assert chat.conv["state"] == "awaiting_confirm"
+    assert "already recorded" in chat.say("tomorrow evening")[0]
+    assert (chat.conv["state"], chat.conv["agent_state"]["pending_action"]) == ("resolved", None)
+    assert "already recorded" in chat.say("yes")[0]
+    assert chat.writes == []
 
 
 def test_open_page_can_fetch_a_desk_reply(chat: Chat) -> None:

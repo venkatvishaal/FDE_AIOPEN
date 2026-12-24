@@ -87,7 +87,19 @@ def test_gate_refuses_a_slot_that_has_ended(day: dict, slot: str, end: int) -> N
         ("rto", "reattempt", "approved", "action_in_progress", "action_in_progress"),
         ("reattempt", "reattempt", "queued", "action_in_progress", "action_in_progress"),
         ("reattempt", "rto", "confirmed", "return_is_final", "return_is_final"),
-        ("reattempt", "address_update", "confirmed", "already_actioned", None),
+        # The follow-up table in docs/API.md section 5.
+        ("reattempt", "address_update", "confirmed", None, None),
+        ("reattempt", "prepaid", "confirmed", None, None),
+        ("prepaid", "address_update", "confirmed", None, None),
+        ("address_update", "prepaid", "confirmed", None, None),
+        ("prepaid", "reattempt", "confirmed", None, None),
+        ("reattempt", "reattempt", "confirmed", None, None),
+        ("address_update", "reattempt", "confirmed", "already_actioned", None),
+        ("address_update", "address_update", "confirmed", "already_actioned", None),
+        ("rto", "reattempt", "confirmed", "already_actioned", None),
+        ("rto", "address_update", "confirmed", "already_actioned", None),
+        ("rto", "prepaid", "confirmed", "already_actioned", None),
+        ("prepaid", "rto", "confirmed", "return_is_final", "return_is_final"),
         ("opt_out", "reattempt", "queued", None, None),
         ("reattempt", "opt_out", "queued", None, None),
     ],
@@ -99,3 +111,11 @@ def test_one_shipment_takes_one_decision(
     assert find_conflict(action, others, by_desk=False) == bot
     assert find_conflict(action, others, by_desk=True) == desk
     assert find_conflict(action, [], by_desk=False) is None
+
+
+def test_a_second_slot_change_is_refused_for_the_customer_only() -> None:
+    slot = {"type": "reattempt"}
+    others = [{"action": slot, "status": s} for s in ("superseded", "confirmed")]
+    assert find_conflict("reattempt", others, by_desk=False) == "already_actioned"
+    assert find_conflict("reattempt", others, by_desk=True) is None
+    assert find_conflict("prepaid", others, by_desk=False) is None

@@ -12,6 +12,17 @@ from app.policy.signing import canonical_json, compute_payload_hash, sign_intent
 
 INTENT_TTL_SECONDS = 1800  # +30 min per docs/API.md section 5
 
+# Slots replaced in this round. A repeat failure or a demo reset also marks bookings superseded:
+# those are older than the failed attempt or than the chat's first message.
+_REPLACED_SLOT_SQL = """
+    status = 'superseded' AND action->>'type' = 'reattempt'
+    AND created_at >= GREATEST(
+        (SELECT n.attempted_at FROM ndr n WHERE n.ndr_id = action_intent.ndr_id),
+        (SELECT min(m.created_at) FROM message m
+         WHERE m.conversation_id = action_intent.conversation_id)
+    )
+"""
+
 
 class ActionConflict(Exception):
     """Another action on the same shipment rules this one out."""
@@ -50,6 +61,21 @@ def build_signed_intent(
     }
     intent["sig"] = sign_intent(intent, key=key)
     return intent
+
+
+def past_actions(ndr_id: str) -> list[dict[str, Any]]:
+    """What was already done for this NDR, oldest first, as `find_conflict` reads it."""
+    with get_conn() as conn:
+        rows = conn.execute(
+            f"""
+            SELECT action, status FROM action_intent
+            WHERE ndr_id = %s AND action->>'type' <> 'opt_out'
+              AND (status = 'confirmed' OR ({_REPLACED_SLOT_SQL}))
+            ORDER BY confirmed_at
+            """,
+            (ndr_id,),
+        ).fetchall()
+    return [{"action": dict(r["action"]), "status": r["status"]} for r in rows]
 
 
 def enqueue(
@@ -99,21 +125,26 @@ def enqueue(
             )
             # A parcel can have an older NDR: its returns and unsent actions still count.
             live = conn.execute(
-                """
+                f"""
                 SELECT intent_id, conversation_id, ndr_id, awb, action, payload_hash,
                        exp, sig, status, attempts, last_status, last_error, created_at,
                        sent_at, confirmed_at
                 FROM action_intent
                 WHERE awb = %s
-                  AND status IN ('approved', 'queued', 'sent', 'confirmed')
-                  AND (ndr_id = %s OR status <> 'confirmed' OR action->>'type' = 'rto')
+                  AND ((status IN ('approved', 'queued', 'sent', 'confirmed')
+                        AND (ndr_id = %s OR status <> 'confirmed' OR action->>'type' = 'rto'))
+                       OR (ndr_id = %s AND {_REPLACED_SLOT_SQL}))
                 ORDER BY created_at ASC
                 """,
-                (intent["awb"], intent["ndr_id"]),
+                (intent["awb"], intent["ndr_id"], intent["ndr_id"]),
             ).fetchall()
             key_fields = (intent["ndr_id"], intent["payload_hash"])
-            same = [r for r in live if (r["ndr_id"], r["payload_hash"]) == key_fields]
-            others = [r for r in live if (r["ndr_id"], r["payload_hash"]) != key_fields]
+            same = [
+                r
+                for r in live
+                if (r["ndr_id"], r["payload_hash"]) == key_fields and r["status"] != "superseded"
+            ]
+            others = [r for r in live if r not in same]
             conflict = find_conflict(str(action["type"]), others, by_desk=by_desk)
             if conflict:
                 raise ActionConflict(conflict)

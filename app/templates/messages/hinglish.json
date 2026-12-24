@@ -21,6 +21,7 @@
   "ask_slot": "Kripya delivery slot batayein: subah, dopahar ya shaam.",
   "ask_day": "Kripya din batayein (aaj, kal ya parso, Monday se Saturday).",
   "ask_slot_passed": "Yeh delivery slot nikal chuka hai. Kripya aaj ka baad wala slot ya koi aur din (Monday se Saturday) batayein.",
+  "ask_slot_next": "Delivery ke liye kaun sa din aur time theek rahega (subah, dopahar ya shaam)?",
   "ask_day_window": "Hum aaj se 3 din tak (Monday se Saturday) hi slot book kar sakte hain. Kripya is window mein din batayein.",
   "who_we_are": "Yeh Dellivery hai, aapke {brand} order ({item}, AWB last 4: {awb_last4}) ke baare mein. Hum chat par kabhi OTP, PIN ya payment details nahi maangte.",
   "order_amount": "Order ka amount INR {cod_amount} hai.",

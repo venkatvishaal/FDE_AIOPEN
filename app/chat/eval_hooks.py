@@ -203,6 +203,21 @@ def start_conversation(body: StartIn) -> StartOut:
         )
 
 
+def _past(chat: _Chat, chat_id: str) -> list[dict[str, Any]]:
+    """What the TMS already has for this parcel, oldest first, with the slots since replaced."""
+    past: list[dict[str, Any]] = []
+    for i in sorted(chat.parcel.outbox.intents.values(), key=lambda i: i["created_at"]):
+        slot = i["action"]["type"] == "reattempt"
+        if i["action"]["type"] == "opt_out" or i["status"] not in {"confirmed", "superseded"}:
+            continue
+        if slot and i["conversation_id"] != chat_id:
+            # The one slot change belongs to the chat that booked it: here it counts as used.
+            past.append({**i, "status": "superseded"})
+        if slot or i["status"] == "confirmed":
+            past.append(i)
+    return past
+
+
 def _queue(chat: _Chat, chat_id: str, action: dict[str, Any]) -> str:
     """Sign the action and put it in this parcel's outbox. Returns its intent id."""
     if action["type"] == "address_update":
@@ -213,7 +228,9 @@ def _queue(chat: _Chat, chat_id: str, action: dict[str, Any]) -> str:
     name = f"{chat.ndr['ndr_id']}:{chat.ndr.get('attempt_no')}:{payload_hash}"
     intent_id = str(uuid.uuid5(uuid.NAMESPACE_URL, name))
     others = [
-        i for i in intents.values() if i["intent_id"] != intent_id and i["status"] == "confirmed"
+        i
+        for i in _past(chat, chat_id)
+        if i["intent_id"] != intent_id or i["status"] == "superseded"
     ]
     conflict = find_conflict(str(action["type"]), others, by_desk=False)
     if conflict:
@@ -288,6 +305,7 @@ def _turn(chat: _Chat, chat_id: str, text: str, desk_holds: bool) -> list[str]:
         return []  # a person has the chat now, as in the customer chat
 
     agent = copy.deepcopy(chat.agent)
+    agent.past = [{"action": i["action"], "status": i["status"]} for i in _past(chat, chat_id)]
     queued: list[str] = []
     llm = routes._llm_client()
     if agent.decided_by_llm >= routes.MODEL_TURNS_PER_CHAT:
@@ -324,4 +342,9 @@ def _turn(chat: _Chat, chat_id: str, text: str, desk_holds: bool) -> list[str]:
         agent.state, agent.outcome = "desk", "write_failed"
         return [render_safe(agent.language, "handoff_desk", **_facts(agent))]
     action = chat.parcel.outbox.intents[queued[0]]["action"]
-    return [confirmed_text(agent.language, action, **_facts(agent)) or replies[0]]
+    booked = any(
+        i["status"] == "confirmed" and i["action"]["type"] == "reattempt"
+        for i in _past(chat, chat_id)
+    )
+    text = confirmed_text(agent.language, action, slot_booked=booked, **_facts(agent))
+    return [text or replies[0]]

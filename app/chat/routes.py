@@ -37,7 +37,7 @@ from app.db.repo import (
 )
 from app.llm.cache import PostgresLLMCache
 from app.llm.client import LLMClient
-from app.outbox.queue import ActionConflict, enqueue
+from app.outbox.queue import ActionConflict, enqueue, past_actions
 from app.policy.hijack import city_for_pincode
 from app.security import audit
 from app.tms.client import get_tms_client
@@ -301,6 +301,8 @@ def post_customer_message(token: str, body: MessageIn) -> MessagesResponse:
         if action["type"] == "address_update":
             action["city"] = city_for_pincode(conv["city"], action["pincode"])
         intent = enqueue(conv["id"], conv, action)
+        if intent.get("status") == "confirmed":
+            raise ActionConflict("already_actioned")  # in the TMS already: nothing will be sent
         queued.append(action)
         logger.info(
             json.dumps(
@@ -316,6 +318,8 @@ def post_customer_message(token: str, body: MessageIn) -> MessagesResponse:
 
     pii = get_pii(conv["ndr_id"])
     agent = _load_agent(conv, history)
+    agent.past = past_actions(conv["ndr_id"])
+    loaded_state, loaded_model_turns = agent.state, agent.decided_by_llm
     agent.phone_last4 = re.sub(r"\D", "", str(pii.get("phone") or ""))[-4:]
     llm = _llm_client()
     if agent.decided_by_llm >= MODEL_TURNS_PER_CHAT:
@@ -345,9 +349,14 @@ def post_customer_message(token: str, body: MessageIn) -> MessagesResponse:
         reply = render_message(agent.language, "already_resolved")
         return MessagesResponse(messages=[_serialize_message(send_bot_message(conv["id"], reply))])
 
-    if queued or agent.state not in {"resolved", "opted_out"}:
+    if (
+        queued
+        or agent.state not in {"resolved", "opted_out"}
+        or agent.state != loaded_state  # a follow-up that ended with nothing to write
+        or agent.decided_by_llm != loaded_model_turns  # counts towards the chat's model limit
+    ):
         # The writer, not the chat, marks a booking resolved once the TMS confirms it.
-        in_flight = agent.state == "resolved"
+        in_flight = bool(queued) and agent.state == "resolved"
         saved = save_agent_turn(
             conv["id"],
             language=agent.language,
@@ -367,7 +376,7 @@ def post_customer_message(token: str, body: MessageIn) -> MessagesResponse:
                 "model_turns": agent.decided_by_llm,
             },
             loaded_lock_until=conv.get("lock_until"),
-            only_if_state=conv["state"] if in_flight else None,
+            only_if_state=conv["state"] if agent.state == "resolved" else None,
         )
         if not saved:
             # A STOP or takeover landed during this turn: its reply is out of date. If only

@@ -16,6 +16,7 @@ import httpx
 import psycopg
 import pytest
 
+from app.agent.replies import load_messages
 from app.agent.scheduler import PostgresSchedulerStore, run_tick
 from app.agent.state import AgentState
 from app.chat import eval_store
@@ -33,8 +34,8 @@ from app.desk.routes import (
     list_conversations_db,
 )
 from app.llm.cache import PostgresLLMCache
-from app.llm.client import ModelIntent
-from app.outbox.queue import ActionConflict, build_signed_intent, enqueue
+from app.llm.client import LLMClient, ModelIntent
+from app.outbox.queue import ActionConflict, build_signed_intent, enqueue, past_actions
 from app.outbox.writer import PostgresOutboxStore, process_once
 from app.security import audit
 from app.tms import poller
@@ -534,3 +535,116 @@ def test_the_daily_model_count_is_per_model() -> None:
     cache.record_usage(model, 1, 1, cached=False)
     cache.record_usage(model, 1, 1, cached=True)
     assert (cache.count_today(model), cache.count_today()) == (1, total + 1)
+
+
+EVENING = {**BOOKING, "slot": "evening"}
+
+
+def _statuses(ndr_id: str) -> list[str]:
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT status FROM action_intent WHERE ndr_id = %s ORDER BY created_at", (ndr_id,)
+        ).fetchall()
+    return [r["status"] for r in rows]
+
+
+def test_the_customer_changes_a_slot_once_per_delivery_attempt() -> None:
+    ndr_id, awb = _ids()
+    repo.upsert_ndr_batch([_event(ndr_id, awb)])
+    repo.start_conversation(str(_chat(ndr_id)["id"]), "Hello")
+    _book(ndr_id, awb, BOOKING)
+    _book(ndr_id, awb, EVENING)
+    assert _statuses(ndr_id) == ["superseded", "confirmed"]
+    with pytest.raises(ActionConflict, match="already_actioned"):  # A, B, A
+        _book(ndr_id, awb, BOOKING)
+    assert [p["status"] for p in past_actions(ndr_id)] == ["superseded", "confirmed"]
+    assert _book(ndr_id, awb, {"type": "prepaid"})
+    assert _statuses(ndr_id) == ["superseded", "confirmed", "confirmed"]
+
+    # The parcel fails again: the old slots no longer count.
+    again = _event(ndr_id, awb, attempt_no=2) | {"attempted_at": now_ist().isoformat()}
+    repo.upsert_ndr_batch([again])
+    assert past_actions(ndr_id) == []
+    _book(ndr_id, awb, BOOKING)
+    _book(ndr_id, awb, EVENING)
+
+
+def test_a_demo_reset_gives_the_slot_change_back() -> None:
+    ndr_id, awb = _ids()
+    repo.upsert_ndr_batch([_event(ndr_id, awb)])
+    with get_conn() as conn:
+        conn.execute("UPDATE ndr SET is_sample = true WHERE ndr_id = %s", (ndr_id,))
+    run_tick()
+    _book(ndr_id, awb, BOOKING)
+    _book(ndr_id, awb, EVENING)
+    repo.reset_sample_chats()
+    run_tick()
+    assert past_actions(ndr_id) == []
+    _book(ndr_id, awb, BOOKING)
+    _book(ndr_id, awb, EVENING)
+
+
+def test_the_confirmation_asks_for_a_day_only_without_a_slot() -> None:
+    texts = []
+    for first in ([], [BOOKING]):
+        ndr_id, awb = _ids()
+        repo.upsert_ndr_batch([_event(ndr_id, awb)])
+        for action in [*first, {"type": "prepaid"}]:
+            _book(ndr_id, awb, action)
+        texts.append(repo.list_messages(str(_chat(ndr_id)["id"]))[-1]["text"])
+    question = load_messages(str(_chat(ndr_id)["language"]))["ask_slot_next"]
+    assert [question in t for t in texts] == [True, False]
+
+
+@pytest.mark.parametrize("ndr_status", ["open", "closed"])
+def test_a_quiet_follow_up_returns_to_resolved(ndr_status: str) -> None:
+    ndr_id, awb = _ids()
+    repo.upsert_ndr_batch([_event(ndr_id, awb)])
+    before = load_metrics()
+    _book(ndr_id, awb, {"type": "prepaid"})
+    with get_conn() as conn:
+        conn.execute("UPDATE ndr SET status = %s WHERE ndr_id = %s", (ndr_status, ndr_id))
+        conn.execute(
+            "UPDATE conversation SET state = 'awaiting_reply', outcome = 'redirect', "
+            "agent_state = '{}' WHERE ndr_id = %s",
+            (ndr_id,),
+        )
+    run_tick(now=now_ist() + timedelta(minutes=70), reminder_after_min=60, handoff_after_min=120)
+    assert (_chat(ndr_id)["state"], _chat(ndr_id)["reminded_at"]) == ("awaiting_reply", None)
+    run_tick(now=now_ist() + timedelta(minutes=125), reminder_after_min=60, handoff_after_min=120)
+    assert (_chat(ndr_id)["state"], _chat(ndr_id)["outcome"]) == ("resolved", "prepaid_requested")
+    assert load_metrics().fixed_no_slot == before.fixed_no_slot + 1
+
+    _book(ndr_id, awb, BOOKING)
+    _book(ndr_id, awb, EVENING)
+    after = load_metrics()
+    assert after.fixed_no_slot == before.fixed_no_slot
+    assert after.reattempt_booked == before.reattempt_booked + 1
+
+
+def test_chat_books_a_slot_after_prepaid_then_changes_it_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ndr_id, awb = _ids()
+    repo.upsert_ndr_batch([_event(ndr_id, awb)])
+    token, tms = _chat(ndr_id)["token"], FakeTMS()
+    monkeypatch.setattr(chat, "_llm_client", lambda: LLMClient(provider="off"))
+
+    def say(text: str) -> str:
+        reply = chat.post_customer_message(token, chat.MessageIn(text=text))
+        process_once(client=tms)
+        return reply.messages[-1].text
+
+    say("I will pay online")
+    say("yes")
+    assert (_chat(ndr_id)["state"], tms.shipments[awb]["next_attempt"]) == ("resolved", None)
+    for slot in ("morning", "evening"):
+        say(f"day after tomorrow {slot}")  # a Sunday gets the Monday offer
+        assert _chat(ndr_id)["state"] == "awaiting_confirm"
+        say("yes")
+        assert _chat(ndr_id)["state"] == "resolved"
+        assert tms.shipments[awb]["next_attempt"]["slot"] == slot
+    assert "support desk" in say("day after tomorrow morning")
+    assert (_chat(ndr_id)["state"], _chat(ndr_id)["outcome"]) == ("desk", "change_requested")
+    assert _statuses(ndr_id) == ["confirmed", "superseded", "confirmed"]
+    assert len(tms.write_log) == 3

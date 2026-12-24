@@ -148,7 +148,7 @@ class FakeTMS:
             ship["status"] = "ADDRESS_UPDATED"
             ship["timeline"].append({"at": ts, "event": "ADDRESS_UPDATED", "detail": "updated"})
         elif op == "payment-mode":
-            ship["payment_mode"] = "PREPAID"
+            ship["payment_mode"] = "PREPAID_PENDING"  # as the real sandbox answers
             ship["payment_link"] = f"https://pay.dellivery.example/{awb}"
             ship["timeline"].append({"at": ts, "event": "PREPAID_LINK_SENT", "detail": "prepaid"})
         elif op == "rto":

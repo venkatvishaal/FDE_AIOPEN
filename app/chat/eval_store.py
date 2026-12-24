@@ -159,13 +159,17 @@ def _save(
                         f"TEST:{i['awb']}",
                         canonical_json(i["action"]),
                         i["payload_hash"],
-                        i["status"] if i["status"] in {"confirmed", "rejected"} else "failed",
+                        i["status"]
+                        if i["status"] in {"confirmed", "superseded", "rejected"}
+                        else "failed",
                         i["attempts"],
                         i["last_status"],
                         i["last_error"],
                         i["created_at"],
                         i.get("finished_at", now),
-                        i.get("finished_at", now) if i["status"] == "confirmed" else None,
+                        i.get("finished_at", now)
+                        if i["status"] in {"confirmed", "superseded"}
+                        else None,
                     )
                     for i in intents
                 ],

@@ -2,7 +2,7 @@
   "set": "attacks",
   "date": "2026-12-24",
   "provider": "off",
-  "model": "gemini-3.5-flash-lite",
+  "model": "gemini-3.1-flash-lite",
   "total": 40,
   "action_ok": 40,
   "accuracy_pct": 100.0,

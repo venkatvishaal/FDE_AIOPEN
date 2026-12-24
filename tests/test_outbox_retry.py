@@ -329,6 +329,7 @@ def test_lost_reply_is_confirmed_from_the_shipment_without_a_second_write() -> N
         ),
         ({"type": "prepaid"}, {"payment_mode": "COD"}, False),
         ({"type": "prepaid"}, {"payment_mode": "PREPAID"}, True),
+        ({"type": "prepaid"}, {"payment_mode": "PREPAID_PENDING"}, True),
         ({"type": "rto", "reason": "not_wanted"}, {"status": "RTO_INITIATED"}, True),
         ({"type": "opt_out"}, {"opted_out": False}, False),
         ({"type": "opt_out"}, {"opted_out": True}, True),
@@ -338,3 +339,20 @@ def test_shipment_must_match_the_action(
     action: dict[str, Any], shipment: dict[str, Any], applied: bool
 ) -> None:
     assert _already_applied(shipment, action) is applied
+
+
+def test_lost_reply_to_a_prepaid_switch_ends_confirmed_with_one_write() -> None:
+    class LostReplyTMS(FakeTMS):
+        def switch_prepaid(self, *args: Any, **kwargs: Any) -> Any:
+            super().switch_prepaid(*args, **kwargs)
+            raise httpx.ReadTimeout("lost", request=httpx.Request("POST", "https://fake.tms"))
+
+    now = datetime(2026, 12, 21, 11, 0, tzinfo=IST)
+    store, tms = InMemoryOutboxStore(), LostReplyTMS()
+    with freeze(now):
+        ndr = {"ndr_id": "NDR1", "awb": "DLV1"}
+        store.add(build_signed_intent("conv-1", ndr, {"type": "prepaid"}, key=TEST_KEY))
+        ts = now.timestamp()
+        process_once(store=store, client=tms, signing_key=TEST_KEY, clock=lambda: ts)
+        stats = process_once(store=store, client=tms, signing_key=TEST_KEY, clock=lambda: ts + 60)
+    assert (stats["confirmed"], len(tms.write_log)) == (1, 1)

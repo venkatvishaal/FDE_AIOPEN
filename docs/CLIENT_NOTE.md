@@ -23,7 +23,7 @@ The 2,000-delivery test ran on our copy of your TMS, not the real sandbox.
 
 ## 3. Rules it cannot break
 
-- One action per shipment. A retry can never book a second courier visit.
+- One courier visit per shipment. A customer can move a booked slot once, and the new slot replaces the old one. After that, changes go to your team. A retry can never book a second visit.
 - Re-attempts from today to 3 days ahead, never on a Sunday.
 - The pincode is checked with your TMS before an address changes.
 - One reminder, then the chat comes to your desk.

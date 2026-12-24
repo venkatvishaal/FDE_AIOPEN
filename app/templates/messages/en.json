@@ -21,6 +21,7 @@
   "ask_slot": "Please choose a delivery slot: morning, afternoon, or evening.",
   "ask_day": "Please tell us which day you prefer (today, tomorrow, or day after tomorrow, Monday to Saturday).",
   "ask_slot_passed": "That delivery slot has already passed. Please pick a later slot today or another day (Monday to Saturday).",
+  "ask_slot_next": "Which day and time suits you for the delivery (morning, afternoon or evening)?",
   "ask_day_window": "We can schedule delivery from today up to 3 days ahead (Monday to Saturday). Please pick a day in that window.",
   "who_we_are": "This is Dellivery, about your {brand} order ({item}, AWB ending {awb_last4}). We never ask for OTP, PIN or payment details on chat.",
   "order_amount": "The order amount is INR {cod_amount}.",

@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Any
 
 from app.agent.replies import first_message, render_safe
+from app.agent.state import OUTCOME_OF_ACTION
 from app.clock import now_ist
 from app.config import get_settings
 from app.db.conn import get_conn
@@ -59,7 +60,7 @@ class PostgresSchedulerStore:
                 f"""
                 SELECT c.id, c.ndr_id, c.language, c.state, c.reminded_at, c.created_at,
                        n.brand, n.item_name, n.cod_amount, n.awb,
-                       p.phone_hash,
+                       p.phone_hash, done.action_type AS confirmed_action,
                        EXISTS (
                            SELECT 1 FROM opt_out o WHERE o.phone_hash = p.phone_hash
                        ) AS is_opted_out,
@@ -73,7 +74,15 @@ class PostgresSchedulerStore:
                 FROM conversation c
                 JOIN ndr n ON n.ndr_id = c.ndr_id
                 LEFT JOIN pii_vault p ON p.ndr_id = c.ndr_id
-                WHERE {_WAITING_SQL} AND n.status = 'open'
+                LEFT JOIN LATERAL (
+                    SELECT a.action->>'type' AS action_type FROM action_intent a
+                    WHERE a.ndr_id = c.ndr_id AND a.status = 'confirmed'
+                      AND a.action->>'type' <> 'opt_out'
+                    ORDER BY a.confirmed_at DESC LIMIT 1
+                ) done ON true
+                -- The TMS may close an NDR once it is booked; its chat still has to settle.
+                WHERE {_WAITING_SQL} AND (n.status = 'open'
+                      OR (n.status = 'closed' AND done.action_type IS NOT NULL))
                 ORDER BY c.created_at ASC
                 LIMIT %s
                 """,
@@ -114,6 +123,19 @@ class PostgresSchedulerStore:
                     WHERE id = %s AND {_WAITING_SQL}
                     """,
                     (conv["id"],),
+                )
+
+    def settle(self, conv: dict[str, Any], outcome: str) -> None:
+        """A follow-up went quiet: the result the customer already has stands."""
+        with get_conn() as conn:
+            with conn.transaction():
+                conn.execute(
+                    f"""
+                    UPDATE conversation
+                    SET state = 'resolved', owner = 'bot', outcome = %s
+                    WHERE id = %s AND {_WAITING_SQL}
+                    """,
+                    (outcome, conv["id"]),
                 )
 
 
@@ -160,7 +182,7 @@ def run_tick(
     rem_min = reminder_after_min if reminder_after_min is not None else settings.REMINDER_AFTER_MIN
     hand_min = handoff_after_min if handoff_after_min is not None else settings.HANDOFF_AFTER_MIN
 
-    stats = {"contacted": 0, "reminded": 0, "handed_off": 0, "skipped_opt_out": 0}
+    stats = {"contacted": 0, "reminded": 0, "handed_off": 0, "skipped_opt_out": 0, "settled": 0}
 
     for conv in active_store.list_new():
         text = _text(conv, "first_message")
@@ -178,6 +200,12 @@ def run_tick(
         if anchor is None:
             continue
         elapsed_min = (ts - anchor).total_seconds() / 60.0
+
+        if conv.get("confirmed_action"):
+            if elapsed_min >= hand_min:
+                active_store.settle(conv, OUTCOME_OF_ACTION[conv["confirmed_action"]])
+                stats["settled"] += 1
+            continue
 
         if elapsed_min >= hand_min:
             active_store.handoff_to_desk(conv)

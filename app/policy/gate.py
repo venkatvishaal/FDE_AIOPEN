@@ -53,18 +53,27 @@ def find_conflict(
 ) -> str | None:
     """Say why an action clashes with the shipment's other live intents, or None.
 
-    `others` are its approved, queued, sent or confirmed intents with a different payload.
+    `others` are its approved, queued, sent or confirmed intents with a different payload, plus
+    the slots replaced since this delivery attempt. The customer's rules are the table in
+    docs/API.md section 5.
     """
     if action_type == "opt_out":
         return None
     others = [o for o in others if o["action"]["type"] != "opt_out"]
     if any(o["status"] in PENDING_STATUSES for o in others):
         return "action_in_progress"
-    if any(o["action"]["type"] == "rto" for o in others):
+    confirmed = {o["action"]["type"] for o in others if o["status"] == "confirmed"}
+    if "rto" in confirmed:
         return "return_is_final"
-    if others and not by_desk:
-        return "already_actioned"
-    return None
+    if by_desk or not confirmed:
+        return None
+    slots = sum(o["action"]["type"] == "reattempt" for o in others)
+    refused = {
+        "rto": True,
+        "address_update": bool(confirmed & {"reattempt", "address_update"}),
+        "reattempt": slots > 1,  # the booked one and the one it replaced
+    }
+    return "already_actioned" if refused.get(action_type) else None
 
 
 def _book(target: date, slot: str, now: datetime) -> GateDecision:

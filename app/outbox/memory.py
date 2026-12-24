@@ -72,3 +72,11 @@ class MemoryOutboxStore:
         row["attempts"] = attempts
         row["last_status"] = http_status
         row["last_error"] = None
+        for other in self.intents.values():
+            if (
+                other is not row
+                and other["ndr_id"] == row["ndr_id"]
+                and other["status"] == "confirmed"
+                and other["action"]["type"] == row["action"]["type"]
+            ):
+                other["status"] = "superseded"

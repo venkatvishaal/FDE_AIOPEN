@@ -18,7 +18,7 @@ from app.agent.parser import (
 from app.agent.replies import date_label, reason_label, render_safe, slot_label
 from app.llm.client import LLMClient
 from app.policy.brands import brand_allows, brand_language
-from app.policy.gate import Allow, Ask, GateDecision, Handoff, decide
+from app.policy.gate import Allow, Ask, GateDecision, Handoff, decide, find_conflict
 
 PincodeChecker = Callable[[str], dict[str, Any]]
 ActionEnqueuer = Callable[[dict[str, Any]], Any]
@@ -33,12 +33,23 @@ CHANGE_INTENTS = {
     "confirm_no",
 }
 
+# What the customer may still add or change after a confirmed action, if find_conflict agrees.
+FOLLOW_UP_INTENTS = {"reattempt", "address_update", "prepaid"}
+
 ACTION_OF_INTENT = {
     "reattempt": "reattempt",
     "address_update": "address_update",
     "prepaid": "prepaid",
     "rto_not_ordered": "rto",
     "rto_not_wanted": "rto",
+}
+
+OUTCOME_OF_ACTION = {
+    "reattempt": "reattempt_scheduled",
+    "address_update": "address_updated",
+    "prepaid": "prepaid_requested",
+    "rto": "rto_initiated",
+    "opt_out": "opted_out",
 }
 
 
@@ -67,6 +78,8 @@ class AgentState:
     in_flight: bool = False  # the outbox has not confirmed the last action yet
     asked_again: bool = False  # the last reply was not understood and we asked once more
     address_changes: int = 0
+    # Already in the TMS, oldest first: {"action", "status"}, "confirmed" or "superseded" (a slot).
+    past: list[dict[str, Any]] = field(default_factory=list)
     customer_turns: list[str] = field(default_factory=list)
     bot_messages: list[str] = field(default_factory=list)
     actions_executed: list[dict[str, Any]] = field(default_factory=list)
@@ -158,6 +171,35 @@ def _execute_action(
         conv.outcome = "opted_out"
         return render_safe(conv.language, "opt_out_confirmed", **fmt)
     return render_safe(conv.language, "clarify", **fmt)
+
+
+def _done(conv: AgentState, action_type: str) -> bool:
+    return any(p["status"] == "confirmed" and p["action"]["type"] == action_type for p in conv.past)
+
+
+def _in_place(conv: AgentState, action: dict[str, Any]) -> bool:
+    return any(p["status"] == "confirmed" and p["action"] == action for p in conv.past)
+
+
+def _already_recorded(conv: AgentState) -> list[str]:
+    """Nothing to write: the chat is, or goes back to, resolved with its last confirmed outcome."""
+    conv.state = "resolved"
+    conv.pending_action = None
+    conv.partial_slot = {}
+    for p in conv.past:
+        if p["status"] == "confirmed":
+            conv.outcome = OUTCOME_OF_ACTION[p["action"]["type"]]
+    reply = render_safe(conv.language, "already_resolved", **_base_fmt(conv))
+    conv.bot_messages.append(reply)
+    return [reply]
+
+
+def _change_to_desk(conv: AgentState) -> list[str]:
+    conv.state = "desk"
+    conv.outcome = "change_requested"
+    reply = render_safe(conv.language, "handoff_desk", **_base_fmt(conv))
+    conv.bot_messages.append(reply)
+    return [reply]
 
 
 def _opt_out(conv: AgentState, now: datetime, enqueue_fn: ActionEnqueuer | None) -> list[str]:
@@ -337,19 +379,34 @@ def handle_turn(
         conv.bot_messages.append(reply)
         return [reply]
 
-    if conv.state == "resolved":
-        key = "already_resolved"
-        if parsed.intent in CHANGE_INTENTS:
-            # Only the desk may correct a confirmed action. While it is still being sent, a
-            # hand-off would be undone when the writer confirms, so ask the customer to wait.
-            key = "still_sending" if conv.in_flight else "handoff_desk"
-            if not conv.in_flight:
-                conv.customer_turns.append(text)
-                conv.state = "desk"
-                conv.outcome = "change_requested"
-        msg = render_safe(conv.language, key, **_base_fmt(conv))
-        conv.bot_messages.append(msg)
-        return [msg]
+    settled = conv.state == "resolved"
+    if settled:
+        if conv.in_flight:
+            # A hand-off now would be undone when the writer confirms, so ask to wait.
+            key = "still_sending" if parsed.intent in CHANGE_INTENTS else "already_resolved"
+            msg = render_safe(conv.language, key, **_base_fmt(conv))
+            conv.bot_messages.append(msg)
+            return [msg]
+        if parsed.intent in CHANGE_INTENTS - FOLLOW_UP_INTENTS:
+            conv.customer_turns.append(text)
+            return _change_to_desk(conv)
+        # We asked for a day after the fix, so an unclear reply may be the answer to that.
+        slot_asked = (_done(conv, "address_update") or _done(conv, "prepaid")) and not _done(
+            conv, "reattempt"
+        )
+        if parsed.intent not in FOLLOW_UP_INTENTS and not (
+            slot_asked and parsed.intent == "unclear" and llm_client is not None
+        ):
+            return _already_recorded(conv)
+        # Leftovers of a follow-up that went quiet must not colour this one.
+        conv.state = "awaiting_reply"
+        conv.pending_action = None
+        conv.partial_address = None
+        conv.awaiting_step_up = False
+        for p in conv.past:
+            if p["status"] == "confirmed" and p["action"]["type"] == "reattempt":
+                # "Make it evening instead" keeps the booked day.
+                conv.partial_slot = {"date": str(p["action"]["date"])}
 
     conv.customer_turns.append(text)
     checker: PincodeChecker = pincode_checker or (
@@ -435,15 +492,21 @@ def handle_turn(
     # Call model ONLY when fast parser is not sure (confidence < 0.7).
     llm_failed = False
     asked_again = False
-    expects_address = conv.reason_code == "ADDRESS_ISSUE" or bool(conv.partial_address)
+    expects_address = bool(conv.partial_address) or (
+        conv.reason_code == "ADDRESS_ISSUE" and not _done(conv, "address_update")
+    )
     if parsed.confidence < 0.7 and intent != "confirm_yes":
         if llm_client is not None:
             # The firewall cannot recognise every address, so the model sees no message
             # while one is expected. We ask once more, then hand over to the desk.
+            # After an address change the earlier messages hold it, so only this one is sent.
+            address_given = conv.address_changes > 0 or _done(conv, "address_update")
             model_res = (
                 None
                 if expects_address
-                else llm_client.classify(conv.reason_code, conv.customer_turns, pii=pii)
+                else llm_client.classify(
+                    conv.reason_code, [text] if address_given else conv.customer_turns, pii=pii
+                )
             )
             if model_res is not None:
                 conv.decided_by_llm += 1
@@ -498,6 +561,9 @@ def handle_turn(
     if intent == "opt_out":
         return _opt_out(conv, now, enqueue_fn)
 
+    if settled and intent not in ACTION_OF_INTENT:
+        return _already_recorded(conv)
+
     # Check if awaiting confirmation and customer answered yes/no.
     if conv.state == "awaiting_confirm" and conv.pending_action is not None:
         if intent == "confirm_yes":
@@ -517,6 +583,8 @@ def handle_turn(
                 else None,
             )
             if isinstance(decision, Allow):
+                if _in_place(conv, conv.pending_action):  # the Sunday offer can name it
+                    return _already_recorded(conv)
                 pending = conv.pending_action
                 conv.pending_action = None
                 if pending.get("type") == "address_update":
@@ -562,6 +630,14 @@ def handle_turn(
         conv.bot_messages.append(reply)
         return [reply]
 
+    # A slot is checked further down, once we know whether it is the one already booked.
+    if (
+        intent in ACTION_OF_INTENT
+        and intent != "reattempt"
+        and find_conflict(ACTION_OF_INTENT[intent], conv.past, by_desk=False)
+    ):
+        return _change_to_desk(conv)
+
     if intent in ACTION_OF_INTENT and not brand_allows(conv.brand, ACTION_OF_INTENT[intent]):
         conv.state = "desk"
         conv.outcome = "not_allowed_for_brand"
@@ -606,6 +682,8 @@ def handle_turn(
             now,
         )
         if isinstance(decision, Allow):
+            if _in_place(conv, decision.action):
+                return _already_recorded(conv)
             conv.pending_action = decision.action
             conv.state = "awaiting_confirm"
             reply = _confirm_prompt(conv, decision.action)
@@ -636,6 +714,10 @@ def handle_turn(
             refused_day=parsed.refused_day or (parsed.calendar is not None and named is None),
             named=named,
         )
+        if isinstance(decision, Allow) and _in_place(conv, decision.action):
+            return _already_recorded(conv)
+        if find_conflict("reattempt", conv.past, by_desk=False):
+            return _change_to_desk(conv)
         _remember_slot(
             conv, now, decision, day_offset=day_offset, weekday=weekday, slot=slot, named=named
         )

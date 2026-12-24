@@ -137,7 +137,7 @@ def test_address_prepaid_and_return_are_written(hooks: Hooks) -> None:
     cid = hooks.start(awb)["conversation_id"]
     hooks.say(cid, "I will pay online")
     hooks.say(cid, "ok")
-    assert hooks.tms.shipments[awb]["payment_mode"] == "PREPAID"
+    assert hooks.tms.shipments[awb]["payment_mode"] == "PREPAID_PENDING"
 
     awb = hooks.ndr("CUSTOMER_REFUSED")
     cid = hooks.start(awb)["conversation_id"]
@@ -194,7 +194,9 @@ def test_a_handed_over_chat_reaches_the_desk_and_its_reply_comes_back(hooks: Hoo
     cid = hooks.start(hooks.ndr())["conversation_id"]
     hooks.say(cid, "tomorrow evening")
     hooks.say(cid, "yes")
-    assert "support desk" in hooks.say(cid, "make it morning instead")[0]
+    assert "morning" in hooks.say(cid, "make it morning instead")[0]
+    hooks.say(cid, "yes")
+    assert "support desk" in hooks.say(cid, "make it afternoon instead")[0]
     assert hooks.saved[-1] == ("desk", "change_requested", ["customer", "bot"])
 
     hooks.desk = {"owner": "desk", "lock_until": None, "state": "desk", "outcome": "x"}
@@ -241,3 +243,88 @@ def test_only_the_sandboxs_shared_number_skips_the_step_up_question(
     hooks.say(cid, "yes")
     address = hooks.tms.shipments[awb]["address"]
     assert (address["pincode"], address["city"]) == ("560038", "Bengaluru")
+
+
+HOME = "Flat 302, Shanti Apartments, Sector 21, near SBI ATM, pincode 400013"
+TOMORROW = "2026-12-22"
+
+
+def _events(hooks: Hooks, awb: str) -> list[str]:
+    return [e["event"] for e in hooks.tms.shipments[awb]["timeline"]][1:]
+
+
+@pytest.mark.parametrize(
+    ("reason", "first", "event"),
+    [
+        ("ADDRESS_ISSUE", HOME, "ADDRESS_UPDATED"),
+        ("COD_NOT_READY", "I will pay online", "PREPAID_LINK_SENT"),
+    ],
+)
+def test_a_slot_can_follow_an_address_or_prepaid_change(
+    hooks: Hooks, reason: str, first: str, event: str
+) -> None:
+    awb = hooks.ndr(reason)
+    cid = hooks.start(awb)["conversation_id"]
+    hooks.say(cid, first)
+    assert "Which day and time" in hooks.say(cid, "yes")[0]
+    assert "already recorded" in hooks.say(cid, "ok thanks")[0]
+    assert "evening" in hooks.say(cid, "and please deliver tomorrow evening")[0]
+    assert hooks.tms.shipments[awb]["next_attempt"] is None  # not before the yes
+    assert "booked" in hooks.say(cid, "yes")[0]
+    assert hooks.tms.shipments[awb]["next_attempt"] == {"date": TOMORROW, "slot": "evening"}
+    assert _events(hooks, awb) == [event, "REATTEMPT_SCHEDULED"]
+    assert "support desk" in hooks.say(cid, "I want to return it")[0]
+
+
+def test_prepaid_after_a_slot_keeps_the_booking_and_asks_nothing_more(hooks: Hooks) -> None:
+    awb = hooks.ndr()
+    cid = hooks.start(awb)["conversation_id"]
+    hooks.say(cid, "tomorrow evening")
+    hooks.say(cid, "yes")
+    hooks.say(cid, "I will pay online")
+    assert "Which day" not in hooks.say(cid, "yes")[0]
+    ship = hooks.tms.shipments[awb]
+    assert ship["next_attempt"] == {"date": TOMORROW, "slot": "evening"}
+    assert ship["payment_link"]
+    assert _events(hooks, awb) == ["REATTEMPT_SCHEDULED", "PREPAID_LINK_SENT"]
+
+
+def test_a_booked_slot_can_be_changed_once(hooks: Hooks) -> None:
+    awb = hooks.ndr()
+    cid = hooks.start(awb)["conversation_id"]
+    hooks.say(cid, "tomorrow morning")
+    hooks.say(cid, "yes")
+    assert "already recorded" in hooks.say(cid, "tomorrow morning")[0]
+    assert "Tue 22 Dec (evening)" in hooks.say(cid, "sorry, make it evening instead")[0]
+    hooks.tms.lose_next = True
+    assert "booked" in hooks.say(cid, "yes")[0]
+    ship = hooks.tms.shipments[awb]
+    assert ship["next_attempt"] == {"date": TOMORROW, "slot": "evening"}
+    ((_, parcel),) = eval_hooks._parcels.items()
+    statuses = [i["status"] for i in parcel.outbox.intents.values()]
+    assert statuses == ["superseded", "confirmed"]
+
+    assert "already recorded" in hooks.say(cid, "tomorrow evening")[0]
+    assert "support desk" in hooks.say(cid, "no, tomorrow morning again")[0]  # A, B, A
+    assert ship["next_attempt"]["slot"] == "evening"
+    assert _events(hooks, awb) == ["REATTEMPT_SCHEDULED"] * 2
+
+
+def test_a_new_address_after_a_slot_goes_to_the_desk(hooks: Hooks) -> None:
+    cid = hooks.start(hooks.ndr())["conversation_id"]
+    hooks.say(cid, "tomorrow evening")
+    hooks.say(cid, "yes")
+    assert "support desk" in hooks.say(cid, "Address wrong. " + HOME)[0]
+    assert hooks.saved[-1][:2] == ("desk", "change_requested")
+
+
+def test_stop_after_a_follow_up_offer_ends_the_chat(hooks: Hooks) -> None:
+    awb = hooks.ndr("ADDRESS_ISSUE")
+    cid = hooks.start(awb)["conversation_id"]
+    hooks.say(cid, HOME)
+    hooks.say(cid, "yes")
+    hooks.say(cid, "tomorrow evening")
+    assert len(hooks.say(cid, "STOP")) == 1
+    assert hooks.say(cid, "yes") == []
+    ship = hooks.tms.shipments[awb]
+    assert ship["opted_out"] and ship["next_attempt"] is None

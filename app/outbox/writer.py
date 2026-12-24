@@ -9,6 +9,7 @@ from typing import Any
 import httpx
 
 from app.agent.replies import confirmed_text, render_safe
+from app.agent.state import OUTCOME_OF_ACTION
 from app.chat.channel import send_bot_message
 from app.clock import now_ist
 from app.db.conn import get_conn
@@ -23,16 +24,6 @@ RETRY_BACKOFF_SECONDS: tuple[int, ...] = (15, 30, 60, 120, 180, 240)
 MAX_ATTEMPTS = len(RETRY_BACKOFF_SECONDS)
 
 
-def _outcome_for_action(action_type: str) -> str:
-    return {
-        "reattempt": "reattempt_scheduled",
-        "address_update": "address_updated",
-        "prepaid": "prepaid_requested",
-        "rto": "rto_initiated",
-        "opt_out": "opted_out",
-    }.get(action_type, "resolved")
-
-
 def _notify(intent: dict[str, Any], text_for: Callable[[str, dict[str, Any]], str | None]) -> None:
     """Tell the customer how the action ended. Never after a STOP."""
     with get_conn() as conn:
@@ -43,7 +34,12 @@ def _notify(intent: dict[str, Any], text_for: Callable[[str, dict[str, Any]], st
                        SELECT 1 FROM opt_out o
                        JOIN pii_vault p ON p.phone_hash = o.phone_hash
                        WHERE p.ndr_id = c.ndr_id
-                   ) AS is_opted_out
+                   ) AS is_opted_out,
+                   EXISTS (
+                       SELECT 1 FROM action_intent a
+                       WHERE a.ndr_id = c.ndr_id AND a.status = 'confirmed'
+                         AND a.action->>'type' = 'reattempt'
+                   ) AS slot_booked
             FROM conversation c
             JOIN ndr n ON n.ndr_id = c.ndr_id
             WHERE c.id = %s
@@ -56,6 +52,7 @@ def _notify(intent: dict[str, Any], text_for: Callable[[str, dict[str, Any]], st
         "brand": row["brand"],
         "item": row["item_name"] or "package",
         "awb_last4": str(row["awb"])[-4:],
+        "slot_booked": row["slot_booked"],
     }
     text = text_for(str(row["language"]), facts)
     if text:
@@ -182,7 +179,7 @@ class PostgresOutboxStore:
         iid = intent["intent_id"]
         action = intent["action"]
         action_type = str(action.get("type") or "")
-        outcome = _outcome_for_action(action_type)
+        outcome = OUTCOME_OF_ACTION.get(action_type, "resolved")
         ts = now_ist()
 
         with get_conn() as conn:
@@ -196,7 +193,7 @@ class PostgresOutboxStore:
                     """,
                     (attempts, http_status, ts, ts, iid),
                 )
-                # A desk correction replaces the earlier one, which may then be booked again.
+                # A correction replaces the earlier one, which may then be booked again.
                 conn.execute(
                     """
                     UPDATE action_intent
@@ -273,7 +270,7 @@ def _already_applied(shipment: dict[str, Any], action: dict[str, Any]) -> bool:
             for k in ("line1", "landmark", "pincode")
         )
     if kind == "prepaid":
-        return str(shipment.get("payment_mode") or "").upper() == "PREPAID"
+        return str(shipment.get("payment_mode") or "").upper() in {"PREPAID", "PREPAID_PENDING"}
     if kind == "rto":
         return status.startswith("RTO")
     return kind == "opt_out" and shipment.get("opted_out") is True

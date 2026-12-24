@@ -86,3 +86,15 @@ def test_thinking_tokens_count_as_output(monkeypatch: pytest.MonkeyPatch) -> Non
     models = SimpleNamespace(generate_content=lambda **_: reply)
     monkeypatch.setattr("google.genai.Client", lambda **_: SimpleNamespace(models=models))
     assert _call_gemini("m", "k", "s", "p") == ("{}", 100, 50)
+
+
+def test_a_fix_without_a_slot_is_not_a_booked_reattempt() -> None:
+    rows = [
+        {"state": "resolved", "outcome": "address_updated"},
+        {"state": "resolved", "outcome": "prepaid_requested", "slot_booked": False},
+        {"state": "resolved", "outcome": "prepaid_requested", "slot_booked": True},
+        {"state": "resolved", "outcome": "reattempt_scheduled", "slot_booked": True},
+        {"state": "resolved", "outcome": "rto_initiated"},
+    ]
+    m = compute_metrics_from_rows(rows, outbound_messages=0, llm_calls_today=0)
+    assert (m.rescued, m.fixed_no_slot, m.reattempt_booked) == (4, 2, 2)

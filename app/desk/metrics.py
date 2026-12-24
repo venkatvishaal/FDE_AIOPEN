@@ -31,6 +31,7 @@ class Metrics(BaseModel):
     desk_queue: int
     opted_out: int
     reattempt_booked: int
+    fixed_no_slot: int
     median_minutes_to_resolve: float | None
     llm_calls_today: int
     cost_per_rescue_inr_est: float
@@ -54,6 +55,7 @@ def compute_metrics_from_rows(
     desk_cnt = 0
     opted_out_cnt = 0
     reattempt_cnt = 0
+    no_slot_cnt = 0
     resolve_minutes: list[float] = []
 
     for row in conversations:
@@ -77,8 +79,11 @@ def compute_metrics_from_rows(
             else:
                 rescued_cnt += n
                 sample_rescued += n * bool(row.get("is_sample"))
-                if outcome == "reattempt_scheduled":
+                # A prepaid switch after the booking changes the outcome, not the booking.
+                if outcome == "reattempt_scheduled" or row.get("slot_booked"):
                     reattempt_cnt += n
+                elif outcome in {"address_updated", "prepaid_requested"}:
+                    no_slot_cnt += n
 
         resolved_at: datetime | None = row.get("resolved_at")
         attempted_at: datetime | None = row.get("attempted_at")
@@ -103,6 +108,7 @@ def compute_metrics_from_rows(
         desk_queue=desk_cnt,
         opted_out=opted_out_cnt,
         reattempt_booked=reattempt_cnt,
+        fixed_no_slot=no_slot_cnt,
         median_minutes_to_resolve=med_mins,
         llm_calls_today=llm_calls_today,
         cost_per_rescue_inr_est=cost_per_rescue,
@@ -118,10 +124,14 @@ def load_metrics() -> Metrics:
             """
             SELECT c.state, c.outcome, c.resolved_at, n.is_sample,
                    CASE WHEN c.resolved_at IS NOT NULL THEN n.attempted_at END AS attempted_at,
-                   count(*) AS n
+                   s.ndr_id IS NOT NULL AS slot_booked, count(*) AS n
             FROM conversation c
             JOIN ndr n ON n.ndr_id = c.ndr_id
-            GROUP BY 1, 2, 3, 4, 5
+            LEFT JOIN (
+                SELECT DISTINCT ndr_id FROM action_intent
+                WHERE status = 'confirmed' AND action->>'type' = 'reattempt'
+            ) s ON s.ndr_id = c.ndr_id
+            GROUP BY 1, 2, 3, 4, 5, 6
             """
         ).fetchall()
         msg_row = conn.execute(

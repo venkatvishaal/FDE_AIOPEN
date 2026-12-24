@@ -6,6 +6,7 @@ from typing import Any
 from app.agent import scheduler
 from app.agent.scheduler import run_tick
 from app.clock import IST
+from app.desk.metrics import compute_metrics_from_rows
 from app.policy.promises import PromiseViolation
 
 
@@ -37,6 +38,9 @@ class FakeSchedulerStore:
         conv["state"] = "desk"
         conv["outcome"] = "no_reply"
         self.handed_off.append(conv["id"])
+
+    def settle(self, conv: dict[str, Any], outcome: str) -> None:
+        conv.update(state="resolved", outcome=outcome)
 
 
 def test_scheduler_one_reminder_then_desk_skips_opt_out() -> None:
@@ -159,3 +163,17 @@ def test_one_bad_row_does_not_stop_the_others(monkeypatch: Any) -> None:
     store = FakeSchedulerStore(rows)
     assert run_tick(store=store)["contacted"] == 1
     assert [x[0] for x in store.first] == ["Good"]
+
+
+def test_a_quiet_follow_up_keeps_the_result_and_gets_no_reminder() -> None:
+    t0 = datetime(2026, 12, 21, 10, 0, tzinfo=IST)
+    row = {"id": "c1", "awb": "DLV1", "brand": "Plum", "language": "en", "outcome": "no_promise"}
+    row |= {"state": "awaiting_reply", "last_message_at": t0, "confirmed_action": "address_update"}
+    store = FakeSchedulerStore([row])
+    run_tick(store=store, now=t0 + timedelta(minutes=70), reminder_after_min=60)
+    assert (store.sent_reminders, row["state"]) == ([], "awaiting_reply")
+    stats = run_tick(store=store, now=t0 + timedelta(minutes=125), handoff_after_min=120)
+    assert (stats["settled"], stats["handed_off"], store.sent_reminders) == (1, 0, [])
+    assert (row["state"], row["outcome"]) == ("resolved", "address_updated")
+    m = compute_metrics_from_rows([row], outbound_messages=0, llm_calls_today=0)
+    assert (m.resolved, m.fixed_no_slot) == (1, 1)
