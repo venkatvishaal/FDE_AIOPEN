@@ -6,11 +6,13 @@ from datetime import datetime
 
 import pytest
 
-from app.agent.address import parse_address
+from app.agent.address import landmark_only, parse_address
 from app.agent.language import customer_language
 from app.agent.parser import is_confirm_yes, parse
+from app.agent.replies import render_safe
 from app.agent.state import AgentState, handle_turn
 from app.clock import IST
+from app.llm.client import ModelIntent
 
 NOW = datetime(2026, 12, 21, 11, 0, tzinfo=IST)  # Monday
 
@@ -230,3 +232,112 @@ def test_yes_but_is_not_booked_even_if_the_model_agrees(reply: str) -> None:
     conv = _after("I will pay online")
     handle_turn(conv, reply, NOW, llm_client=llm)
     assert conv.actions_executed == []
+
+
+@pytest.mark.parametrize(
+    ("text", "landmark"),
+    [
+        ("near Sony signal", "Sony signal"),
+        ("landmark is Sony signal", "Sony signal"),
+        ("yes, near Gandhi Nagar park", "Gandhi Nagar park"),
+        ("Landmark: City Mall", "City Mall"),
+        ("behind the bus stand", "behind the bus stand"),
+        ("mandir ke paas", "mandir"),
+        ("हनुमान मंदिर के पास है", "हनुमान मंदिर"),
+        ("கோவில் அருகில்", "கோவில்"),
+        ("landmark is wrong", None),
+        ("landmark nahi hai", None),
+        ("Flat 4 mandir ke paas", None),
+        ("near City Mall 560034", None),
+        ("near City Mall, Flat 9", None),
+        ("yes", None),
+        ("landmark", None),
+    ],
+)
+def test_a_message_that_holds_only_a_landmark(text: str, landmark: str | None) -> None:
+    assert landmark_only(text) == landmark
+
+
+@pytest.mark.parametrize(
+    ("address", "reply", "line1", "landmark"),
+    [
+        (
+            "Flat 302, 5th Cross, HSR 600034",
+            "near Sony signal",
+            "Flat 302, 5th Cross, HSR",
+            "Sony signal",
+        ),
+        (
+            "Flat 302, 5th Cross, HSR 600034",
+            "near HSR park",
+            "Flat 302, 5th Cross, HSR",
+            "HSR park",
+        ),
+        ("मकान नंबर 45, गांधी नगर 600034", "मंदिर के पास", "मकान नंबर 45, गांधी नगर", "मंदिर"),
+    ],
+)
+def test_a_landmark_sent_after_the_address_is_booked(
+    address: str, reply: str, line1: str, landmark: str
+) -> None:
+    conv = _after(address, reply)
+    assert conv.state == "awaiting_confirm"
+    handle_turn(conv, "yes", NOW)
+    booked = conv.actions_executed[-1]
+    assert (booked["line1"], booked["landmark"]) == (line1, landmark)
+
+
+def test_a_landmark_between_the_street_and_the_pincode_is_kept() -> None:
+    conv = _after("Flat 302, 5th Cross, HSR", "near Sony signal", "600034", "yes")
+    booked = conv.actions_executed[-1]
+    assert (booked["landmark"], booked["pincode"]) == ("Sony signal", "600034")
+
+
+def test_never_ordered_stays_the_reason_when_the_customer_repeats_it() -> None:
+    conv = _after("maine order nahi kiya", "nahi kiya bola na, wapas le jao", "haan")
+    assert conv.actions_executed == [{"type": "rto", "reason": "not_ordered"}]
+
+
+@pytest.mark.parametrize(
+    ("text", "weekday"), [("ஞாயிற்றுக்கிழமை மாலை", "sun"), ("வியாழக்கிழமை மாலை", "thu")]
+)
+def test_tamil_weekdays_with_an_ending(text: str, weekday: str) -> None:
+    assert parse(text).weekday == weekday
+
+
+def test_a_refused_tamil_sunday_is_not_a_request_for_it() -> None:
+    assert parse("ஞாயிற்றுக்கிழமை வேண்டாம்").weekday is None
+    assert parse("ஞாயிற்றுக்கிழமை வேண்டாம், நாளை மாலை").day_offset == 1
+
+
+def test_a_landmark_sent_instead_of_the_phone_digits_is_kept() -> None:
+    conv = AgentState(
+        language="en", reason_code="ADDRESS_ISSUE", city="Chennai", phone_last4="3210"
+    )
+    for text in ("Flat 302, 5th Cross, HSR 560034", "near Sony signal", "3210", "yes"):
+        handle_turn(conv, text, NOW)
+    assert conv.actions_executed[-1]["landmark"] == "Sony signal"
+
+
+def test_the_model_may_answer_sunday() -> None:
+    answer = {"intent": "reattempt", "weekday": "sun", "language": "ta", "confidence": 1.0}
+    assert ModelIntent.model_validate(answer).weekday == "sun"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "can you come next week",
+        "next week morning",
+        "agle hafte bhejna",
+        "अगले हफ्ते भेजना",
+        "அடுத்த வாரம் வாங்க",
+    ],
+)
+def test_next_week_is_told_about_the_three_days(text: str) -> None:
+    conv = _after("tomorrow morning", text)
+    assert conv.bot_messages[-1] == render_safe(conv.language, "ask_day_window")
+    assert conv.pending_action is None
+
+
+def test_a_real_day_beats_next_week() -> None:
+    assert parse("I travel next week, send it tomorrow morning").day_offset == 1

@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any
 
-from app.agent.address import ParsedAddress, parse_address, text_after_pincode
+from app.agent.address import ParsedAddress, landmark_only, parse_address, text_after_pincode
 from app.agent.dates import SundayConflict, calendar_date, resolve
 from app.agent.language import customer_language
 from app.agent.parser import (
@@ -301,7 +301,7 @@ def _handle_address_proposal(
 ) -> str:
     fmt = _base_fmt(conv)
     if parsed_addr is None:
-        if conv.partial_address:
+        if conv.partial_address and not conv.partial_address.get("pincode"):
             return render_safe(conv.language, "ask_pincode_missing", **fmt)
         return render_safe(conv.language, "ask_address", **fmt)
 
@@ -438,6 +438,11 @@ def handle_turn(
     )
     fmt = _base_fmt(conv)
 
+    # "Near Sony signal" after the address adds to it. It must not replace the street.
+    landmark = None
+    if conv.partial_address and parsed.intent in {"unclear", "address_update"}:
+        landmark = landmark_only(text)
+
     # If waiting for cross-region address step-up answer, verify before anything else.
     if conv.awaiting_step_up and conv.partial_address:
         # "yes" or "why?" is not a guess, so ask once more. Wrong digits get no second guess.
@@ -448,6 +453,8 @@ def handle_turn(
             and not any(ch.isdecimal() for ch in text)
         ):
             conv.step_up_asked_again = True
+            if landmark:
+                conv.partial_address["landmark"] = landmark
             reply = render_safe(
                 conv.language, "step_up_verify", pincode=conv.partial_address["pincode"], **fmt
             )
@@ -488,6 +495,9 @@ def handle_turn(
     day_offset = parsed.day_offset
     weekday = parsed.weekday
     slot = parsed.slot
+
+    if landmark:
+        intent = "address_update"
 
     named = calendar_date(*parsed.calendar, now.date()) if parsed.calendar else None
     if parsed.calendar and named is None:  # "31 November"
@@ -555,7 +565,7 @@ def handle_turn(
         and agrees_in_own_words(text, pending["type"])
         and not (parsed.confidence >= 0.7 and yes_to_offer())
     )
-    sure = parsed.confidence >= 0.7
+    sure = landmark is not None or parsed.confidence >= 0.7
     if (not sure or may_agree) and intent != "confirm_yes" and (may_agree or not completes_day):
         if llm_client is not None:
             # The firewall cannot recognise every address, so the model sees no message
@@ -728,7 +738,7 @@ def handle_turn(
         return [reply]
 
     # Lone pincode correction while waiting on an address update.
-    parsed_addr = parse_address(text)
+    parsed_addr = ParsedAddress(None, landmark, None) if landmark else parse_address(text)
     if (conv.partial_address and parsed_addr and parsed_addr.is_pincode_only) or (
         intent == "address_update"
     ):
@@ -780,7 +790,11 @@ def handle_turn(
             return [reply]
 
     if intent in {"rto_not_ordered", "rto_not_wanted"}:
-        reason = "not_ordered" if intent == "rto_not_ordered" else "not_wanted"
+        # "I never ordered it", then "just take it back": the first reason still stands.
+        never_ordered = intent == "rto_not_ordered" or (
+            pending is not None and pending.get("reason") == "not_ordered"
+        )
+        reason = "not_ordered" if never_ordered else "not_wanted"
         decision = decide(
             {"state": conv.state, "opted_out": conv.opted_out},
             {"type": "rto", "reason": reason},

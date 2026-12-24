@@ -334,7 +334,7 @@ def test_model_sees_nothing_while_an_address_is_expected(chat: Chat, draft: bool
     asked = chat.say("come to Shanti Niketan behind Ganesh temple Andheri")
     assert "pincode" in asked[0].lower()
     assert chat.conv["state"] == "awaiting_reply"
-    chat.say("near the old mill")
+    chat.say("turn left after the old mill")
     assert chat.conv["state"] == "desk"
     assert chat.prompts == []
 

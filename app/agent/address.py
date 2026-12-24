@@ -123,6 +123,22 @@ _MAYBE_ADDRESS_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Around a message that holds only a landmark: "yes, the landmark is Sony signal please".
+_LANDMARK_LEAD_RE = re.compile(
+    r"^(?:(?:yes|ok|okay|and|also|sorry|haan|ha|aur|it'?s|it\s+is|हाँ|हां|और|ஆம்)[\s,]+)*"
+    r"(?P<label>(?:(?:the|my|nearest)\s+)?(?:landmark|लैंडमार्क|லேண்ட்மார்க்)"
+    r"(?:\s+(?:is|hai|है)\b)?\s*[:\-]?\s*)?",
+    re.IGNORECASE,
+)
+_LANDMARK_END_RE = re.compile(r"\s+(?:hai|है|please|pls)$", re.IGNORECASE)
+# "Landmark is wrong" names none, and "Flat 4 mandir ke paas" is an address.
+_NOT_A_LANDMARK_RE = re.compile(
+    r"[,?\n]|\d{4}|^(?:\d|(?:h\.?\s*no|flat|house|plot|door)\b)|"
+    r"\b(?:no|not|none|nahi|nahin|wrong|incorrect|galat|missing|change|illai?)\b|"
+    r"नहीं|गलत|இல்லை|தவறு",
+    re.IGNORECASE,
+)
+
 
 @dataclass(frozen=True)
 class ParsedAddress:
@@ -174,6 +190,20 @@ def text_after_pincode(text: str) -> str:
     return re.split(r"(?<!\d)[1-9]\d{2}\s?\d{3}(?!\d)", text, maxsplit=1)[-1]
 
 
+def landmark_only(text: str) -> str | None:
+    """The landmark, if the message holds nothing else: "near Sony signal", "mandir ke paas"."""
+    cleaned = text.strip(" .।!")
+    lead = _LANDMARK_LEAD_RE.match(cleaned)
+    assert lead is not None  # every part of the pattern is optional
+    body = _LANDMARK_END_RE.sub("", cleaned[lead.end() :])
+    if not body or len(body) > 80 or _NOT_A_LANDMARK_RE.search(body):
+        return None
+    for pattern in _LANDMARK_PATTERNS:
+        if found := pattern.fullmatch(f", {body}"):
+            return found[1].strip()
+    return body if lead["label"] else None
+
+
 def parse_address(text: str) -> ParsedAddress | None:
     """Parse line1, landmark, and pincode locally from raw customer text.
 
@@ -217,7 +247,13 @@ def parse_address(text: str) -> ParsedAddress | None:
     has_pin_label = bool(
         re.search(r"pincode|pin\s*code|\bpin\b|पिनकोड|பின்கோடு", cleaned, re.IGNORECASE)
     )
-    if not (prefix_match or _STREET_HINT_RE.search(body) or has_landmark_marker or has_pin_label):
+    if not (
+        prefix_match
+        or _STREET_HINT_RE.search(body)
+        or has_landmark_marker
+        or has_pin_label
+        or has_door_number
+    ):
         return None
 
     raw_span = body

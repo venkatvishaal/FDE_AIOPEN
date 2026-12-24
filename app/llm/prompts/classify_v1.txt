@@ -11,7 +11,7 @@ Return ONLY one valid JSON object matching this exact schema (no markdown fences
     "confirm_yes", "confirm_no", "unclear"
   ],
   "day_offset": 0 | 1 | 2 | 3 | null,
-  "weekday": "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | null,
+  "weekday": "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun" | null,
   "slot": "morning" | "afternoon" | "evening" | null,
   "language": "en" | "hi" | "hinglish" | "ta",
   "confidence": number between 0.0 and 1.0

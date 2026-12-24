@@ -32,7 +32,7 @@ Intent = Literal[
 
 class ParseResult(BaseModel):
     intent: Intent
-    day_offset: Literal[0, 1, 2, 3] | None = None
+    day_offset: Literal[0, 1, 2, 3, 7] | None = None  # 7 is "next week", which the gate refuses
     weekday: Weekday | None = None
     slot: Slot | None = None
     calendar: tuple[int, int | None] | None = None  # day and month of "25 December"
@@ -323,12 +323,23 @@ _WEEKDAY_PATTERNS: list[tuple[re.Pattern[str], Weekday]] = [
     (re.compile(r"\b(?:monday|mon|somwar|somvaar)\b|सोमवार|திங்கள்", re.IGNORECASE), "mon"),
     (re.compile(r"\b(?:tuesday|tue|mangalwar)\b|मंगलवार|செவ்வாய்", re.IGNORECASE), "tue"),
     (re.compile(r"\b(?:wednesday|wed|budhwar)\b|बुधवार|புதன்", re.IGNORECASE), "wed"),
-    (re.compile(r"\b(?:thursday|thu|guruwar)\b|गुरुवार|வியாழன்", re.IGNORECASE), "thu"),
+    (re.compile(r"\b(?:thursday|thu|guruwar)\b|गुरुवार|வியாழ(?:ன்|க்)", re.IGNORECASE), "thu"),
     (re.compile(r"\b(?:friday|fri|shukrawar)\b|शुक्रवार|வெள்ளி", re.IGNORECASE), "fri"),
     (re.compile(r"\b(?:saturday|sat|shaniwar)\b|शनिवार|சனி", re.IGNORECASE), "sat"),
     # Not "sun": in Hinglish that means "listen".
-    (re.compile(r"\b(?:sunday|itwaar|itvaar|ravivar)\b|रविवार|इतवार|ஞாயிறு", re.IGNORECASE), "sun"),
+    (
+        re.compile(
+            r"\b(?:sunday|itwaar|itvaar|ravivar)\b|रविवार|इतवार|ஞாயி(?:று|ற்று|த்து)",
+            re.IGNORECASE,
+        ),
+        "sun",
+    ),
 ]
+_NEXT_WEEK_RE = re.compile(
+    r"\b(?:next\s+(?:week|month)|agl[ei]\s+(?:hafte|week|mahine))\b|"
+    r"अगले\s+(?:हफ\u093c?्ते|सप्ताह|महीने)|அடுத்த\s+(?:வார|மாத|மாச)",
+    re.IGNORECASE,
+)
 
 # "Busy till Friday" says when the customer is away, not when to come.
 _DAY_WORD = "|".join(p.pattern for p, _ in _DAY_PATTERNS + _WEEKDAY_PATTERNS + _SLOT_PATTERNS)
@@ -491,7 +502,8 @@ _SLOT_HI = r"(?:सुबह|दोपहर|शाम)"
 _DAY_HI = rf"(?:आज|कल|परसों|सोमवार|मंगलवार|बुधवार|गुरुवार|शुक्रवार|शनिवार|{_SLOT_HI})"
 _SLOT_TA = r"(?:காலை|மதியம்|மத்தியானம்|மாலை|சாயங்காலம்|சாயந்[தி]*ரம்)"
 _DAY_TA = (
-    r"(?:நாளை(?:க்கு)?\s*மறுநாள்|நாளை(?:க்கு)?|இன்று|இன்ன[ைி]க்கு|திங்கள்|செவ்வாய்|புதன்|வியாழன்|வெள்ளி|சனி|"
+    r"(?:நாளை(?:க்கு)?\s*மறுநாள்|நாளை(?:க்கு)?|இன்று|இன்ன[ைி]க்கு|திங்கள்|செவ்வாய்|புதன்|"
+    r"வியாழ(?:ன்)?|வெள்ளி|சனி|ஞாயி(?:று|ற்று|த்து)|"
     rf"{_SLOT_TA})"
 )
 _NEGATED_RE = re.compile(
@@ -649,6 +661,8 @@ def parse(text: str, lang: str = "en") -> ParseResult:
     day_offset, weekday, slot = _extract_day_weekday_slot(cleaned)
     if calendar:  # "Friday 25 December": the date is the exact one
         day_offset, weekday = None, None
+    elif not _days_and_slots(cleaned)[0] and _NEXT_WEEK_RE.search(cleaned):
+        day_offset = 7
     names_day = calendar is not None or day_offset is not None or weekday is not None
     if names_day and slot is not None:
         return ParseResult(

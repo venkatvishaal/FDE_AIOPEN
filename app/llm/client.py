@@ -41,7 +41,7 @@ class ModelIntent(BaseModel):
         "unclear",
     ]
     day_offset: Literal[0, 1, 2, 3] | None = None
-    weekday: Literal["mon", "tue", "wed", "thu", "fri", "sat"] | None = None
+    weekday: Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"] | None = None
     slot: Literal["morning", "afternoon", "evening"] | None = None
     language: Literal["en", "hi", "hinglish", "ta"]
     confidence: float = Field(ge=0.0, le=1.0)
