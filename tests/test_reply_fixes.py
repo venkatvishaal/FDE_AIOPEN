@@ -460,3 +460,24 @@ def test_its_is_not_part_of_the_address() -> None:
     parsed = parse_address("It’s flat 1204, Lodha Heights, near Kamala Mills, Mumbai 400013")
     assert parsed is not None
     assert parsed.line1 == "flat 1204, Lodha Heights"
+
+
+@pytest.mark.parametrize(
+    ("turns", "asks_model"),
+    [
+        (["tomorrow morning", "no", "evening then"], False),
+        (["कल सुबह", "नहीं", "शाम को"], False),
+        (["tomorrow morning", "no", "evening but bring it to my office near the station"], True),
+        (["tomorrow morning", "not tomorrow", "evening"], True),  # the day was refused
+        (["evening"], True),
+    ],
+)
+def test_a_time_for_a_known_day_does_not_wait_for_the_model(
+    turns: list[str], asks_model: bool
+) -> None:
+    conv = _chat(*turns[:-1])
+    said = '{"intent":"reattempt","slot":"evening","language":"en","confidence":0.9}'
+    handle_turn(conv, turns[-1], NOW, llm_client=_model(said))
+    assert bool(conv.decided_by_llm) is asks_model
+    if not asks_model:
+        assert conv.pending_action == {"type": "reattempt", "date": "2026-12-22", "slot": "evening"}

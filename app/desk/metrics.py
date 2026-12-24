@@ -25,14 +25,18 @@ class Metrics(BaseModel):
     contacted: int
     resolved: int
     rescued_pct: float | None  # of the customers contacted
+    replied: int  # customers who wrote or pressed a key since the failed attempt
+    rescued_of_replied_pct: float | None
     open: int
     rescued: int
     rto: int
     desk_queue: int
+    desk_replied: int  # the part of the desk queue where a customer is waiting for a person
     opted_out: int
     reattempt_booked: int
     fixed_no_slot: int
-    median_minutes_to_resolve: float | None
+    median_minutes_to_resolve: float | None  # from the failed delivery
+    median_minutes_from_reply: float | None  # from the customer's first reply
     llm_calls_today: int
     cost_per_rescue_inr_est: float
     cost_note: str
@@ -56,12 +60,19 @@ def compute_metrics_from_rows(
     opted_out_cnt = 0
     reattempt_cnt = 0
     no_slot_cnt = 0
+    replied_cnt = 0
+    rescued_replied = 0
+    desk_replied = 0
     resolve_minutes: list[float] = []
+    reply_minutes: list[float] = []
 
     for row in conversations:
         n = int(row.get("n", 1))  # load_metrics groups identical rows
         state = str(row.get("state") or "")
         outcome = str(row.get("outcome") or "")
+        first_reply_at: datetime | None = row.get("first_reply_at")
+        replied = n * (first_reply_at is not None)
+        replied_cnt += replied
 
         # A chat replaced by a newer NDR may never have been sent; its successor is counted.
         if state != "new" and outcome != "superseded":
@@ -71,6 +82,7 @@ def compute_metrics_from_rows(
             open_cnt += n
         elif state == "desk":
             desk_cnt += n
+            desk_replied += replied
         elif state == "opted_out":
             opted_out_cnt += n
         elif state == "resolved":
@@ -78,6 +90,7 @@ def compute_metrics_from_rows(
                 rto_cnt += n
             else:
                 rescued_cnt += n
+                rescued_replied += replied
                 sample_rescued += n * bool(row.get("is_sample"))
                 # A prepaid switch after the booking changes the outcome, not the booking.
                 if outcome == "reattempt_scheduled" or row.get("slot_booked"):
@@ -90,8 +103,12 @@ def compute_metrics_from_rows(
         if resolved_at is not None and attempted_at is not None:
             mins = max(0.0, (resolved_at - attempted_at).total_seconds() / 60.0)
             resolve_minutes.extend([mins] * n)
+        if resolved_at is not None and first_reply_at is not None:
+            mins = max(0.0, (resolved_at - first_reply_at).total_seconds() / 60.0)
+            reply_minutes.extend([mins] * n)
 
     med_mins = round(float(median(resolve_minutes)), 1) if resolve_minutes else None
+    reply_mins = round(float(median(reply_minutes)), 1) if reply_minutes else None
     msg_cost = outbound_messages * WHATSAPP_UTILITY_INR_PER_MSG
     llm_cost = (llm_in_tokens / 1_000_000.0) * PAID_IN_INR_PER_MTOK + (
         llm_out_tokens / 1_000_000.0
@@ -102,14 +119,20 @@ def compute_metrics_from_rows(
         contacted=contacted_cnt,
         resolved=rescued_cnt + rto_cnt,
         rescued_pct=round(100 * rescued_cnt / contacted_cnt, 1) if contacted_cnt else None,
+        replied=replied_cnt,
+        rescued_of_replied_pct=round(100 * rescued_replied / replied_cnt, 1)
+        if replied_cnt
+        else None,
         open=open_cnt,
         rescued=rescued_cnt,
         rto=rto_cnt,
         desk_queue=desk_cnt,
+        desk_replied=desk_replied,
         opted_out=opted_out_cnt,
         reattempt_booked=reattempt_cnt,
         fixed_no_slot=no_slot_cnt,
         median_minutes_to_resolve=med_mins,
+        median_minutes_from_reply=reply_mins,
         llm_calls_today=llm_calls_today,
         cost_per_rescue_inr_est=cost_per_rescue,
         cost_note=COST_NOTE,
@@ -124,14 +147,22 @@ def load_metrics() -> Metrics:
             """
             SELECT c.state, c.outcome, c.resolved_at, n.is_sample,
                    CASE WHEN c.resolved_at IS NOT NULL THEN n.attempted_at END AS attempted_at,
-                   s.ndr_id IS NOT NULL AS slot_booked, count(*) AS n
+                   s.ndr_id IS NOT NULL AS slot_booked, r.first_reply_at, count(*) AS n
             FROM conversation c
             JOIN ndr n ON n.ndr_id = c.ndr_id
             LEFT JOIN (
                 SELECT DISTINCT ndr_id FROM action_intent
                 WHERE status = 'confirmed' AND action->>'type' = 'reattempt'
             ) s ON s.ndr_id = c.ndr_id
-            GROUP BY 1, 2, 3, 4, 5, 6
+            LEFT JOIN (
+                SELECT m.conversation_id, min(m.created_at) AS first_reply_at
+                FROM message m
+                JOIN conversation mc ON mc.id = m.conversation_id
+                JOIN ndr mn ON mn.ndr_id = mc.ndr_id
+                WHERE m.author = 'customer' AND m.created_at >= mn.attempted_at
+                GROUP BY 1
+            ) r ON r.conversation_id = c.id
+            GROUP BY 1, 2, 3, 4, 5, 6, 7
             """
         ).fetchall()
         msg_row = conn.execute(

@@ -48,7 +48,7 @@
     {% else %}
     <button type="button" class="btn btn-outline" onclick="deskTakeover('{{ conv.id }}')">Take over</button>
     {% endif %}
-    {% if not conv.is_test and not conv.is_opted_out and (mine or not locked)
+    {% if conv.can_call and not conv.is_test and not conv.is_opted_out and (mine or not locked)
           and (conv.state in ['awaiting_reply', 'awaiting_confirm'] or (conv.state == 'desk' and conv.outcome == 'no_reply')) %}
     <button type="button" class="btn btn-outline" onclick="deskCall('{{ conv.id }}')">Call customer</button>
     {% if conv.is_sample %}<a href="/c/{{ conv.token }}" target="_blank" rel="noopener">Open the customer's page</a>{% endif %}

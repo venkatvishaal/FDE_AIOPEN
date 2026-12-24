@@ -513,7 +513,16 @@ def handle_turn(
     expects_address = bool(conv.partial_address) or (
         conv.reason_code == "ADDRESS_ISSUE" and not _done(conv, "address_update")
     )
-    if parsed.confidence < 0.7 and intent != "confirm_yes":
+    # "In the evening" completes a day we already have: no need to wait for the model.
+    completes_day = (
+        intent == "reattempt"
+        and slot is not None
+        and day_offset is weekday is parsed.calendar is None
+        and not parsed.refused_day
+        and "date" in conv.partial_slot
+        and len(text.split()) <= 5
+    )
+    if parsed.confidence < 0.7 and intent != "confirm_yes" and not completes_day:
         if llm_client is not None:
             # The firewall cannot recognise every address, so the model sees no message
             # while one is expected. We ask once more, then hand over to the desk.

@@ -12,16 +12,16 @@
       {% if metrics %}
       <div class="kpi-tile"><span class="kpi-val">{{ metrics.contacted }}</span><span class="kpi-label">Contacted</span></div>
       <div class="kpi-tile"><span class="kpi-val">{{ metrics.resolved }}</span><span class="kpi-label" title="Rescued plus returned">Resolved</span></div>
-      <div class="kpi-tile"><span class="kpi-val">{% if metrics.rescued_pct is none %}&ndash;{% else %}{{ metrics.rescued_pct }}%{% endif %}</span><span class="kpi-label" title="Rescued out of customers contacted">Rescued %</span></div>
+      <div class="kpi-tile"><span class="kpi-val">{% if metrics.rescued_of_replied_pct is none %}&ndash;{% else %}{{ metrics.rescued_of_replied_pct }}%{% endif %}</span><span class="kpi-label">Rescued % of {{ metrics.replied }} who replied</span><span class="kpi-label">{{ metrics.rescued_pct or 0 }}% of all contacted</span></div>
       <div class="kpi-tile"><span class="kpi-val">{{ metrics.open }}</span><span class="kpi-label">Open</span></div>
       <div class="kpi-tile"><span class="kpi-val" style="color:var(--rescued);">{{ metrics.rescued }}</span><span class="kpi-label">Rescued</span></div>
       <div class="kpi-tile"><span class="kpi-val">{{ metrics.reattempt_booked }}</span><span class="kpi-label">Re-attempts</span></div>
       <div class="kpi-tile"><span class="kpi-val">{{ metrics.fixed_no_slot }}</span><span class="kpi-label" title="Address or payment changed, but no delivery slot booked">Fixed, no slot yet</span></div>
       <div class="kpi-tile"><span class="kpi-val">{{ metrics.rto }}</span><span class="kpi-label">Returned</span></div>
-      <div class="kpi-tile"><span class="kpi-val" style="color:var(--returned);">{{ metrics.desk_queue }}</span><span class="kpi-label">Desk</span></div>
+      <div class="kpi-tile"><span class="kpi-val" style="color:var(--returned);">{{ metrics.desk_replied }}</span><span class="kpi-label">Waiting for a person</span><span class="kpi-label">+ {{ metrics.desk_queue - metrics.desk_replied }} never replied</span></div>
       <div class="kpi-tile"><span class="kpi-val">{{ metrics.opted_out }}</span><span class="kpi-label">Opted out</span></div>
-      {% set mins = metrics.median_minutes_to_resolve %}
-      <div class="kpi-tile"><span class="kpi-val">{% if mins is none %}&ndash;{% else %}{{ (mins // 60) | int }} h {{ (mins % 60) | int }} m{% endif %}</span><span class="kpi-label" title="Median time from the failed delivery to a confirmed outcome">Median to resolve</span></div>
+      {% macro hm(mins) %}{% if mins is none %}&ndash;{% elif mins < 1 %}&lt; 1 min{% elif mins < 60 %}{{ mins | int }} min{% else %}{{ (mins // 60) | int }} h {{ (mins % 60) | int }} m{% endif %}{% endmacro %}
+      <div class="kpi-tile"><span class="kpi-val">{{ hm(metrics.median_minutes_from_reply) }}</span><span class="kpi-label" title="Median time from the customer's first reply to a confirmed outcome">Median to resolve, from reply</span><span class="kpi-label" title="Median time from the failed delivery to a confirmed outcome">{{ hm(metrics.median_minutes_to_resolve) }} from failure</span></div>
       <div class="kpi-tile"><span class="kpi-val">Rs {{ metrics.cost_per_rescue_inr_est }}</span><span class="kpi-label" title="{{ metrics.cost_note }}">Est./rescue (samples)</span></div>
       <div class="kpi-tile"><span class="kpi-val">{{ metrics.llm_calls_today }}</span><span class="kpi-label">Model calls</span></div>
       {% else %}

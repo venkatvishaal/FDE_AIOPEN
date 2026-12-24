@@ -674,3 +674,37 @@ def test_a_slot_given_with_the_address_is_read_back_and_booked_on_its_own_yes(
         chat.post_customer_message(token, chat.MessageIn(text="yes"))
         process_once(client=FakeTMS())
     assert [p["action"]["type"] for p in past_actions(ndr_id)] == ["address_update", "reattempt"]
+
+
+def test_a_sample_closed_in_the_tms_can_still_be_rung() -> None:
+    ndr_id, awb = _ids()
+    repo.upsert_ndr_batch([_event(ndr_id, awb)])
+    conv_id = str(_chat(ndr_id)["id"])
+    repo.start_conversation(conv_id, "Hello")
+    until = now_ist() + timedelta(minutes=2)
+    for is_sample in (False, True):
+        with get_conn() as conn:
+            conn.execute(
+                "UPDATE ndr SET status = 'closed', is_sample = %s WHERE ndr_id = %s",
+                (is_sample, ndr_id),
+            )
+        detail = get_conversation_detail_db(conv_id)
+        assert detail is not None and detail["can_call"] is is_sample
+        assert repo.start_call(conv_id, "asha", until) is is_sample
+
+
+def test_the_first_reply_after_the_failure_is_the_one_that_counts() -> None:
+    ndr_id, awb = _ids()
+    repo.upsert_ndr_batch([_event(ndr_id, awb)])
+    before = load_metrics()
+    conv_id = str(_chat(ndr_id)["id"])
+    repo.start_conversation(conv_id, "Hello")
+    with get_conn() as conn:
+        conn.execute(
+            "INSERT INTO message (id, conversation_id, direction, author, text, created_at) "
+            "VALUES (gen_random_uuid(), %s, 'in', 'customer', 'old', '2026-01-01')",
+            (conv_id,),
+        )
+    assert load_metrics().replied == before.replied
+    repo.add_message(conv_id, "in", "customer", "Hi")
+    assert load_metrics().replied == before.replied + 1

@@ -184,6 +184,7 @@ def get_conversation_detail_db(conv_id: str) -> dict[str, Any] | None:
                    c.lock_by, c.lock_until, c.address_changes, c.created_at, c.resolved_at,
                    n.awb, n.brand, n.item_name, n.cod_amount, n.payment_mode,
                    n.reason_code, n.attempt_no, n.attempted_at, n.city, n.pincode, n.is_sample,
+                   n.status = 'open' OR n.is_sample AS can_call,
                    n.tenant = %s AS is_test,
                    EXISTS (
                        SELECT 1 FROM opt_out o

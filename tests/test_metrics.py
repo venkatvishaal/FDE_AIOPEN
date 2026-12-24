@@ -98,3 +98,20 @@ def test_a_fix_without_a_slot_is_not_a_booked_reattempt() -> None:
     ]
     m = compute_metrics_from_rows(rows, outbound_messages=0, llm_calls_today=0)
     assert (m.rescued, m.fixed_no_slot, m.reattempt_booked) == (4, 2, 2)
+
+
+def test_seeded_customers_who_cannot_reply_do_not_hide_the_rescues() -> None:
+    failed = datetime(2026, 12, 22, 10, 0, tzinfo=IST)
+    reply = failed + timedelta(hours=50)
+    booked = {"state": "resolved", "outcome": "reattempt_scheduled", "attempted_at": failed}
+    rows = [
+        {"state": "desk", "outcome": "no_reply", "n": 1980},
+        {"state": "desk", "outcome": "needs a person", "first_reply_at": reply},
+        {**booked, "resolved_at": reply + timedelta(minutes=2), "first_reply_at": reply},
+        {**booked, "resolved_at": reply + timedelta(minutes=4), "first_reply_at": reply},
+        {**booked, "resolved_at": reply},  # booked by the desk, the customer never wrote
+    ]
+    m = compute_metrics_from_rows(rows, outbound_messages=0, llm_calls_today=0)
+    assert (m.replied, m.rescued_of_replied_pct, m.rescued_pct) == (3, 66.7, 0.2)
+    assert (m.desk_queue, m.desk_replied) == (1981, 1)
+    assert (m.median_minutes_from_reply, m.median_minutes_to_resolve) == (3.0, 3002.0)

@@ -518,7 +518,9 @@ def start_call(conversation_id: str, user: str, until: datetime) -> bool:
                   AND COALESCE((c.agent_state->>'ringing_until')::timestamptz <= %s, true)
                   AND (c.lock_by IS NULL OR c.lock_by = %s OR c.lock_until IS NULL
                        OR c.lock_until <= %s)
-                  AND EXISTS (SELECT 1 FROM ndr n WHERE n.ndr_id = c.ndr_id AND n.status = 'open')
+                  -- A sample booked before a demo reset stays closed in the TMS.
+                  AND EXISTS (SELECT 1 FROM ndr n WHERE n.ndr_id = c.ndr_id
+                              AND (n.status = 'open' OR n.is_sample))
                   AND (SELECT m.author FROM message m WHERE m.conversation_id = c.id
                        ORDER BY m.created_at DESC LIMIT 1) IS DISTINCT FROM 'customer'
                 """,
