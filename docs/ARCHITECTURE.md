@@ -72,8 +72,8 @@ sequenceDiagram
 | Brand settings (`app/policy/brands.py`) | Tone, allowed actions and languages per brand, read by the gate and the replies | One table to change when a brand sets a rule |
 | Evaluation hooks (`app/chat/eval_hooks.py`) | Run the same agent, gate, signer and writer for test customers, with the TMS key in the request; off unless `ENABLE_EVAL_HOOKS=1` | Actions stay in memory, because the main outbox sends with our own key; `app/chat/eval_store.py` copies each chat to the database for the desk |
 | Signer (`app/policy/signing.py`) | HMAC over intent id, ndr_id, awb, action, payload hash and expiry | Writer refuses unsigned work, including from the desk |
-| Outbox (`app/outbox/writer.py`) | Drains approved intents under a 28 per minute token bucket, retries 5xx and 429 with Retry-After and jitter, same key every time | Sandbox is slow, flaky and limited to 30 per minute; never double-book |
-| Audit (`app/security/audit.py`) | Appends STOP, opt-out calls, desk takeovers and every signed intent with prev-hash chaining | Proof for Legal; `/admin/audit/verify` recomputes the chain |
+| Outbox (`app/outbox/writer.py`) | Drains approved intents under a 28 per minute token bucket, retries 5xx, 429 (after `Retry-After`) and network errors at fixed waits, same key every time | Sandbox is slow, flaky and limited to 30 per minute; never double-book |
+| Audit (`app/security/audit.py`) | Appends desk takeovers, releases, messages, calls and queued actions, every intent the TMS confirmed (STOP included) or that failed or was rejected, and demo resets, each chained to the hash before it | Proof for Legal; `/admin/audit/verify` recomputes the chain |
 | Desk (`app/desk/`) | List, conversation view, takeover lock, KPIs | Ritu's Friday ask |
 
 ## Failure behaviour per dependency
@@ -81,11 +81,11 @@ sequenceDiagram
 | Dependency | Failure | Behaviour |
 |---|---|---|
 | TMS read | 5xx, timeout | Retry 3 times with backoff; skip this poll cycle; `/health` shows `tms: degraded` |
-| TMS write | 5xx, timeout | Retry up to 6 times over about 10 min with the same Idempotency-Key, then mark `failed` and hand to desk; on unclear outcome, `GET /v1/shipments/{awb}` before the next try and after the last one, and confirm from it if the action is already there |
+| TMS write | 5xx, timeout | Try up to 6 times over about 7 min with the same Idempotency-Key, then mark `failed` and hand to desk; on unclear outcome, `GET /v1/shipments/{awb}` before the next try and after the last one, and confirm from it if the action is already there |
 | TMS | 429 | Wait `Retry-After` seconds, shrink bucket to 20 per minute for 5 min |
 | Pincode check | Rejected or error | Ask again; on error, hand to desk with the address stored, no write |
 | Model | Quota hit, error, invalid JSON | One retry; then rules-only path; if rules cannot decide, hand to desk with "needs a person" |
-| Database | Connection lost | Requests return 503 with a plain message; loop pauses and retries every 10 s |
+| Database | Connection lost | Requests return 503 with a plain message; the writer tries again after 2 s, the poller and scheduler after 60 s |
 | Render sleep | First request after idle | cron-job.org ping every 10 min keeps it awake through judging |
 
 ## Data flow and storage
