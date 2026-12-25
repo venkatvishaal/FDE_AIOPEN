@@ -83,6 +83,14 @@ def test_only_a_sample_chat_shows_the_registered_digits(monkeypatch: pytest.Monk
     assert routes._sample_help({**conv, "is_sample": False}, ui) is None
 
 
+def test_only_a_sample_call_ends_on_the_demo_page() -> None:
+    page = Environment(loader=FileSystemLoader("app/templates"), autoescape=True)
+    for sample in (True, False):
+        conv = {"brand": "Plum", "awb_last4": "0001", "language": "en", "is_sample": sample}
+        html = page.get_template("chat.html").render(conv=conv, messages=[], ui=load_messages("en"))
+        assert f"const goHome = {str(sample).lower()};" in html
+
+
 def test_chat_page_labels_follow_the_customer_language() -> None:
     page = Environment(loader=FileSystemLoader("app/templates"), autoescape=True)
     english = load_messages("en")

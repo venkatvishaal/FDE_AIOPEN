@@ -182,7 +182,8 @@
   const synth = window.speechSynthesis;
   synth?.getVoices();  // browsers load the list on the first request
   const player = new Audio();
-  let isRinging = false, day, answered;
+  let isRinging = false, day, answered, keyPressed = false;
+  const goHome = {{ (conv.is_sample or false) | tojson }};  // a real customer never sees the demo page
 
   const say = (label, text = label) => () => tell(text);
   const pickDay = (label) => () => { day = label; menu(slotMenu, ui.call_ask_slot, "slot"); };
@@ -232,7 +233,7 @@
       const digit = document.createElement("b");
       digit.textContent = key;
       button.append(digit, ` ${label}`);
-      button.onclick = act;
+      button.onclick = () => { keyPressed = true; act(); };
       return button;
     }));
     (callKeys.firstChild || closeBtn).focus();
@@ -266,6 +267,7 @@
 
   function ring() {
     isRinging = true;
+    keyPressed = false;
     callText.textContent = "";
     document.getElementById("call-no-voice").hidden = true;
     callKeys.replaceChildren();
@@ -288,7 +290,9 @@
     hush();
     if (isRinging) answer(false);
     isRinging = false;
-    input.focus();
+    // Without a key press they stay: the greeting says to hang up and type a new address here.
+    if (goHome && keyPressed) window.location.assign("/");
+    else input.focus();
   });
   call.addEventListener("keydown", (e) => {
     callKeys.querySelector(`[data-key="${CSS.escape(e.key)}"]:enabled`)?.click();
