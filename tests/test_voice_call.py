@@ -112,7 +112,7 @@ def test_try_a_call_skips_a_ringing_sample_and_has_a_limit(
     calls: list[tuple[Any, ...]] = []
     events: list[tuple[str, str]] = []
     monkeypatch.setattr(routes, "list_sample_previews", lambda limit=6: [])
-    monkeypatch.setattr(routes, "list_unused_sample_tokens", lambda: ["t", "t"])
+    monkeypatch.setattr(routes, "list_unused_sample_tokens", lambda _lang: ["t", "t"])
     monkeypatch.setattr(routes, "start_call", lambda *a: (calls.append(a), free.pop(0))[1])
     monkeypatch.setattr(routes.audit, "append", lambda e, _r, *, actor: events.append((e, actor)))
 
@@ -127,6 +127,31 @@ def test_try_a_call_skips_a_ringing_sample_and_has_a_limit(
     assert busy.status_code == 503 and "All sample chats are in use" in busy.text
     assert [click("1.1.1.1").status_code for _ in range(9)][-2:] == [503, 429]
     assert click("2.2.2.2").status_code == 503  # another visitor has their own limit
+    routes.try_call_limiter.reset()
+
+
+def test_the_visitor_picks_the_language_of_the_call(
+    chat: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    routes.try_call_limiter.reset()
+    asked: list[str | None] = []
+    monkeypatch.setattr(routes, "list_sample_previews", lambda limit=6: [])
+    monkeypatch.setattr(
+        routes, "list_unused_sample_tokens", lambda lang: (asked.append(lang), [])[1]
+    )
+    page = chat.client.get("/").text
+    for lang, name in (
+        ("en", "English"),
+        ("hi", "Hindi"),
+        ("hinglish", "Hinglish"),
+        ("ta", "Tamil"),
+    ):
+        assert f'name="language" value="{lang}"' in page
+        none_free = chat.client.post("/try-call", data={"language": lang})
+        assert none_free.status_code == 503
+        assert f"No {name} sample chat is free" in none_free.text
+    assert asked == ["en", "hi", "hinglish", "ta"]
+    assert chat.client.post("/try-call", data={"language": "fr"}).status_code == 422
     routes.try_call_limiter.reset()
 
 

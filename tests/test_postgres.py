@@ -970,6 +970,9 @@ def test_a_visitor_can_call_a_silent_sample_and_its_automatic_call_is_kept() -> 
     ndr_id = _silent_chat(sample=True)
     row = _chat(ndr_id)
     assert row["token"] in repo.list_unused_sample_tokens()
+    other = "ta" if row["language"] != "ta" else "hi"
+    assert row["token"] in repo.list_unused_sample_tokens(row["language"])
+    assert row["token"] not in repo.list_unused_sample_tokens(other)
     assert repo.start_call(str(row["id"]), "visitor", now_ist() + timedelta(minutes=2))
     assert _chat(ndr_id)["auto_called_at"] is None
     repo.add_message(str(row["id"]), "in", "customer", "Hi")

@@ -26,7 +26,7 @@ About 18% of cash-on-delivery shipments fail the first attempt. The 40-person de
 4. **Writes it once.** Each write is signed and carries an `Idempotency-Key`. If the TMS drops its reply, we read the shipment before trying again, up to 6 times. The customer hears "done" only after the TMS confirms.
 5. **Passes the rest to people.** A silent customer gets one reminder, then goes to the desk. A customer who complains goes to the desk too, and can still book with the bot while waiting. The desk can filter chats, read the timeline, take over for 15 minutes at a time, and see the rescue rate and cost per rescue.
 
-A silent customer also gets one voice call by itself, between 09:00 and 21:00 IST, while the chat stays with the desk. The desk can start another. The call rings on the customer's chat page, so that page must be open, and it takes key presses. It speaks recorded English, Hindi or Tamil, made once from fixed texts with no customer data. It does not ring a phone. To hear one, press "Try a voice call" on the landing page.
+A silent customer also gets one voice call by itself, between 09:00 and 21:00 IST, while the chat stays with the desk. The desk can start another. The call rings on the customer's chat page, so that page must be open, and it takes key presses. It speaks recorded English, Hindi or Tamil, made once from fixed texts with no customer data. It does not ring a phone. To hear one, press "Try a voice call" on the landing page and pick a language.
 
 The discovery note is in [docs/discovery.md](docs/discovery.md).
 

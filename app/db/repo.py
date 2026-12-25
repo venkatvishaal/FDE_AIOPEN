@@ -328,8 +328,8 @@ def get_random_sample_token() -> str | None:
         return str(row["token"]) if row else None
 
 
-def list_unused_sample_tokens() -> list[str]:
-    """Every sample chat that can still be called, in random order."""
+def list_unused_sample_tokens(language: str | None = None) -> list[str]:
+    """Every sample chat that can still be called, in random order, or those in one language."""
     with get_conn() as conn:
         rows = conn.execute(
             f"""
@@ -337,8 +337,10 @@ def list_unused_sample_tokens() -> list[str]:
             FROM ndr n
             JOIN conversation c ON c.ndr_id = n.ndr_id
             WHERE n.is_sample = true AND {_UNUSED_SQL}
+              AND c.language = COALESCE(%s::text, c.language)
             ORDER BY random()
-            """
+            """,
+            (language,),
         ).fetchall()
         return [str(row["token"]) for row in rows]
 

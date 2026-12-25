@@ -7,14 +7,14 @@ import threading
 import time
 from collections import defaultdict, deque
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 
-from app.agent.parser import parse
+from app.agent.parser import Language, parse
 from app.agent.replies import first_message
 from app.agent.state import NEEDS_A_PERSON, AgentState, bot_can_go_on, handle_turn
 from app.chat.channel import (
@@ -259,11 +259,13 @@ def try_sample_chat() -> RedirectResponse:
 
 
 @router.post("/try-call", response_model=None)
-def try_voice_call(request: Request) -> HTMLResponse | RedirectResponse:
-    """Ring an unused sample chat and open its page."""
+def try_voice_call(
+    request: Request, language: Annotated[Language | None, Form()] = None
+) -> HTMLResponse | RedirectResponse:
+    """Ring an unused sample chat in the chosen language and open its page."""
     if not try_call_limiter.allow(_client_ip(request)):
         return _landing(request, "That was a lot of calls. Please try again in 10 minutes.", 429)
-    for token in list_unused_sample_tokens():
+    for token in list_unused_sample_tokens(language):
         conv = get_conversation_by_token(token)
         if not conv:
             continue
@@ -272,6 +274,11 @@ def try_voice_call(request: Request) -> HTMLResponse | RedirectResponse:
         if start_call(conv["id"], "visitor", now_ist() + RING_TIME):
             audit.append("desk_call", conv["id"], actor="visitor")
             return RedirectResponse(url=f"/c/{token}", status_code=303)
+    if language:
+        name = {"en": "English", "hi": "Hindi", "hinglish": "Hinglish", "ta": "Tamil"}[language]
+        return _landing(
+            request, f"No {name} sample chat is free. Please pick another language.", 503
+        )
     return _landing(request, "All sample chats are in use. Please try again in a few minutes.", 503)
 
 

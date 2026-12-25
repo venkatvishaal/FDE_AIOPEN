@@ -20,7 +20,18 @@
         <div class="hero-actions">
           <a class="btn" href="/try-chat">Try a customer chat</a>
           <a class="btn btn-outline" href="/desk">Open the desk (sample data)</a>
-          <form method="post" action="/try-call"><button class="btn btn-outline" type="submit">Try a voice call</button></form>
+          <details class="call-language">
+            <summary class="btn btn-outline">Try a voice call</summary>
+            <form method="post" action="/try-call">
+              <fieldset>
+                <legend>Which language should the call be in?</legend>
+                <button class="btn btn-outline" type="submit" name="language" value="en">English</button>
+                <button class="btn btn-outline" type="submit" name="language" value="hi"><span lang="hi">हिन्दी</span>&nbsp;Hindi</button>
+                <button class="btn btn-outline" type="submit" name="language" value="hinglish">Hinglish</button>
+                <button class="btn btn-outline" type="submit" name="language" value="ta"><span lang="ta">தமிழ்</span>&nbsp;Tamil</button>
+              </fieldset>
+            </form>
+          </details>
         </div>
         {% if notice %}<p role="alert" class="alert-error">{{ notice }}</p>{% endif %}
         <p class="meta">

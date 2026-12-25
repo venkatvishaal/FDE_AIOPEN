@@ -165,6 +165,11 @@ button.alert-error { text-align: left; cursor: pointer; }
 .hero h1 { font-size: clamp(34px, 3.7vw, 52px); line-height: 1.08; font-weight: 600; letter-spacing: -0.01em; }
 .hero-lead { font-size: 19px; line-height: 28px; color: var(--muted); margin: 16px 0 28px; max-width: 46ch; }
 .hero-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.call-language[open] { flex-basis: 100%; }
+.call-language summary { width: fit-content; list-style: none; cursor: pointer; }
+.call-language summary::-webkit-details-marker { display: none; }
+.call-language fieldset { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; padding: 0; border: 0; }
+.call-language legend { padding: 0; margin-bottom: 8px; font-weight: 600; }
 .hero .btn { min-height: 48px; padding: 10px 20px; font-size: 16px; }
 .hero p.meta { margin-top: 16px; max-width: 56ch; }
 .hero .alert-error { margin-top: 16px; }
