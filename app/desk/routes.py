@@ -16,7 +16,7 @@ from app.db.conn import get_conn
 from app.db.repo import RING_TIME, TEST_TENANT, add_message, list_messages, start_call
 from app.desk.auth import require_desk_auth
 from app.desk.locks import compute_lock_update, holds_lock
-from app.desk.metrics import Metrics, load_metrics
+from app.desk.metrics import WANTS_PERSON_SQL, Metrics, load_metrics
 from app.desk.receipt import NOT_FOUND, build_receipt, describe
 from app.outbox.queue import ActionConflict, enqueue
 from app.outbox.writer import _already_applied
@@ -94,7 +94,7 @@ def compute_cutoff_strip(
 
 def _status_clause(status: str) -> str:
     if status == "desk":
-        return "c.state = 'desk'"
+        return f"(c.state = 'desk' OR {WANTS_PERSON_SQL})"
     if status == "resolved":
         return "c.state IN ('resolved', 'opted_out', 'closed')"
     return "c.state IN ('new', 'contacted', 'awaiting_reply', 'awaiting_confirm')"
@@ -128,7 +128,7 @@ def list_conversations_db(
         rows = conn.execute(
             f"""
             SELECT c.id, c.ndr_id, c.language, c.state, c.owner, c.outcome,
-                   c.lock_by, c.lock_until,
+                   c.lock_by, c.lock_until, {WANTS_PERSON_SQL} AS wants_person,
                    n.awb, n.brand, n.reason_code, n.attempt_no, n.attempted_at, n.is_sample,
                    n.tenant = %s AS is_test,
                    (SELECT m.text FROM message m WHERE m.conversation_id = c.id
@@ -205,13 +205,13 @@ def get_conversation_detail_db(conv_id: str) -> dict[str, Any] | None:
         return None  # no chat has such an id, and Postgres would raise on it
     with get_conn() as conn:
         row = conn.execute(
-            """
+            f"""
             SELECT c.id, c.ndr_id, c.token, c.language, c.state, c.owner, c.outcome,
                    c.lock_by, c.lock_until, c.address_changes, c.created_at, c.resolved_at,
                    n.awb, n.brand, n.item_name, n.cod_amount, n.payment_mode,
                    n.reason_code, n.attempt_no, n.attempted_at, n.city, n.pincode, n.is_sample,
                    n.status = 'open' OR n.is_sample AS can_call,
-                   n.tenant = %s AS is_test,
+                   n.tenant = %s AS is_test, {WANTS_PERSON_SQL} AS wants_person,
                    EXISTS (
                        SELECT 1 FROM opt_out o
                        JOIN pii_vault p ON p.phone_hash = o.phone_hash
@@ -278,7 +278,8 @@ def _set_lock_db(
             updated = conn.execute(
                 """
                 UPDATE conversation
-                SET owner = %s, lock_by = %s, lock_until = %s
+                SET owner = %s, lock_by = %s, lock_until = %s,
+                    agent_state = agent_state - 'wants_person'  -- a person has stepped in
                 WHERE id = %s
                   AND (lock_by IS NULL OR lock_by = %s OR lock_until IS NULL OR lock_until <= %s)
                 """,

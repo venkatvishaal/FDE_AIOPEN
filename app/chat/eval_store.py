@@ -97,11 +97,11 @@ def _save(
             """
             INSERT INTO conversation AS c (
                 id, ndr_id, token, language, state, owner, outcome, address_changes,
-                created_at, resolved_at
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                created_at, resolved_at, agent_state
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb)
             ON CONFLICT (id) DO UPDATE SET
                 language = EXCLUDED.language, state = EXCLUDED.state, outcome = EXCLUDED.outcome,
-                address_changes = EXCLUDED.address_changes,
+                address_changes = EXCLUDED.address_changes, agent_state = EXCLUDED.agent_state,
                 owner = CASE WHEN c.lock_until > now() THEN c.owner ELSE EXCLUDED.owner END,
                 resolved_at = CASE WHEN EXCLUDED.resolved_at IS NOT NULL
                                    THEN COALESCE(c.resolved_at, EXCLUDED.resolved_at) END
@@ -117,6 +117,7 @@ def _save(
                 agent.address_changes,
                 now,
                 now if finished else None,
+                canonical_json({"wants_person": agent.wants_person}),
             ),
         )
         with conn.cursor() as cur:

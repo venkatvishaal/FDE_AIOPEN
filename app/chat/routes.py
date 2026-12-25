@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 
 from app.agent.parser import parse
 from app.agent.replies import first_message
-from app.agent.state import AgentState, handle_turn
+from app.agent.state import NEEDS_A_PERSON, AgentState, bot_can_go_on, handle_turn
 from app.chat.channel import (
     load_messages,
     record_customer_message,
@@ -172,14 +172,17 @@ def _llm_client() -> LLMClient:
     return LLMClient(cache=PostgresLLMCache())
 
 
-def _desk_owns(conv: dict[str, Any], now: datetime) -> bool:
-    """True while a person handles the chat. A silent customer who returns gets the bot again."""
+def _desk_owns(conv: dict[str, Any], now: datetime, text: str) -> bool:
+    """True while a person handles the chat. The bot goes on with a silent customer who returns,
+    and with one who waits for a person but now makes a clear request."""
     if conv["owner"] != "desk":
         return False
     lock_until = conv.get("lock_until")
     if lock_until is not None and lock_until > now:
         return True
-    return conv["state"] == "desk" and conv.get("outcome") != "no_reply"
+    if conv["state"] != "desk" or conv.get("outcome") == "no_reply":
+        return False
+    return conv.get("outcome") != NEEDS_A_PERSON or not bot_can_go_on(text)
 
 
 def _is_ringing(conv: dict[str, Any], now: datetime) -> bool:
@@ -219,6 +222,7 @@ def _load_agent(conv: dict[str, Any], history: list[dict[str, Any]]) -> AgentSta
         step_up_asked_again=bool(saved.get("step_up_asked_again")),
         in_flight=bool(saved.get("in_flight")) and conv["state"] == "awaiting_confirm",
         asked_again=bool(saved.get("asked_again")),
+        wants_person=bool(saved.get("wants_person")),
         decided_by_llm=int(saved.get("model_turns") or 0),
         customer_turns=[m["text"] for m in history if m["author"] == "customer"],
     )
@@ -349,7 +353,7 @@ def post_customer_message(token: str, body: MessageIn) -> MessagesResponse:
 
     record_customer_message(conv["id"], text)
     now = now_ist()
-    if _desk_owns(conv, now) and parse(text).intent != "opt_out":
+    if _desk_owns(conv, now, text) and parse(text).intent != "opt_out":
         return MessagesResponse(messages=[])
 
     queued: list[dict[str, Any]] = []
@@ -430,6 +434,7 @@ def post_customer_message(token: str, body: MessageIn) -> MessagesResponse:
                 "step_up_passed": agent.step_up_passed,
                 "step_up_asked_again": agent.step_up_asked_again,
                 "asked_again": agent.asked_again,
+                "wants_person": agent.wants_person,
                 "in_flight": in_flight,
                 "model_turns": agent.decided_by_llm,
             },

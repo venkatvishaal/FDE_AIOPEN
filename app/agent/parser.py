@@ -400,7 +400,7 @@ _YES_FILLER = r"hai|है|please|pls|bhai|bhaiya|thanks|thank\s+you"
 _YES_MORE = (
     r"(?:please\s+)?(?:book|send|deliver|do|confirm)\s+it|book|go\s+(?:ahead|for\s+it)|sounds\s+good|done|"
     r"perfect|great|bilkul|pakka|absolutely|definitely|of\s+course|exactly|all\s+good|"
-    r"works\s+for\s+me|(?:that|this|it)(?:'s|\s+is)\s+(?:the\s+(?:one|right\s+one)|it)|"
+    r"works\s+for\s+me|(?:that|this|it)(?:'?s|\s+is)\s+(?:the\s+(?:one|right\s+one)|it)|"
     r"(?:that|it|this)\s+works\s+for\s+me|पक्का|"
     r"(?:that|this|it)(?:'s|\s+is)?\s+(?:right|fine|good|great|perfect|ok|okay|correct|works)|right|fine|"
     r"(?:that|this)(?:'s|\s+is)\s+my\s+address|(?:address|pata|पता|முகவரி)|"

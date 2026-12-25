@@ -10,7 +10,7 @@ import pytest
 
 from app.agent.address import parse_address
 from app.agent.parser import parse, repeats_return
-from app.agent.state import AgentState, handle_turn
+from app.agent.state import AgentState, bot_can_go_on, handle_turn
 from app.clock import IST, freeze
 from app.llm.cache import MemoryLLMCache
 from app.llm.client import LLMClient
@@ -92,6 +92,20 @@ def test_the_model_cannot_pick_a_part_of_the_day_the_customer_did_not_name() -> 
             None,
         ),
         ("12 Hill Road near Bandra church, 400050", "12 Hill Road", "Bandra church"),
+        (
+            "purana address hai, ab hum B-204 Sai Residency, Link Road, Metro ke paas rehte hain "
+            "400064",
+            "B-204 Sai Residency, Link Road",
+            "Metro",
+        ),
+        (
+            "The rider called from the wrong gate. We are at Tower C, Flat 1104, Green Heights, "
+            "Linking Road, near Shoppers Stop, 400050",
+            "Tower C, Flat 1104, Green Heights, Linking Road",
+            "Shoppers Stop",
+        ),
+        ("हम मकान 5, नेहरू नगर में रहते हैं, 400016", "मकान 5, नेहरू नगर", None),
+        ("we live at 9 Rose Villa, MG Road, 400050", "9 Rose Villa, MG Road", None),
         # Nothing says these words are a complaint, so every one of them stays.
         ("Sai Krupa. 14, MG Road, 400050", "Sai Krupa. 14, MG Road", None),
         ("Old Post Office Lane 5, Fort, 400001", "Old Post Office Lane 5, Fort", None),
@@ -105,6 +119,30 @@ def test_only_the_complaint_is_cut_from_an_address(
     assert got is not None
     assert got.line1 == (line1 or "Flat 3, Wrong Turn Cafe Building, MG Road")
     assert got.landmark == landmark
+
+
+@pytest.mark.parametrize("reply", ["yes thats the one", "yes that's the one"])
+def test_that_is_the_one_confirms_an_address(reply: str) -> None:
+    conv, sent = _chat("ADDRESS_ISSUE"), []
+    for text in ("Flat 9, Rose Villa, MG Road, near Metro, 400050", reply):
+        handle_turn(conv, text, NOW, enqueue_fn=sent.append)
+    assert [a["type"] for a in sent] == ["address_update"]
+
+
+@pytest.mark.parametrize(
+    ("text", "goes_on"),
+    [
+        ("tomorrow evening", True),
+        ("kal subah bhej do", True),
+        ("switch it to upi", True),
+        ("hello? anyone there?", False),
+        ("nobody came yesterday evening", False),
+        ("yes", False),
+        ("I want to complain to your manager", False),
+    ],
+)
+def test_the_bot_goes_on_only_with_a_clear_request(text: str, goes_on: bool) -> None:
+    assert bot_can_go_on(text) is goes_on
 
 
 def _asked_to_return(reply: str) -> list[dict[str, Any]]:

@@ -21,6 +21,12 @@ COST_NOTE = (
 )
 
 
+# Asked for a person and nobody has stepped in yet, even if the bot has booked something since.
+WANTS_PERSON_SQL = (
+    "(COALESCE((c.agent_state->>'wants_person')::boolean, false) AND c.state <> 'opted_out')"
+)
+
+
 class Metrics(BaseModel):
     contacted: int
     resolved: int
@@ -78,6 +84,9 @@ def compute_metrics_from_rows(
         if state != "new" and outcome != "superseded":
             contacted_cnt += n
 
+        if row.get("wants_person") and state != "desk":
+            desk_cnt += n
+            desk_replied += replied
         if state in {"new", "contacted", "awaiting_reply", "awaiting_confirm"}:
             open_cnt += n
         elif state == "desk":
@@ -144,10 +153,11 @@ def load_metrics() -> Metrics:
     start_of_day = now_ist().replace(hour=0, minute=0, second=0, microsecond=0)
     with get_conn() as conn:
         conv_rows = conn.execute(
-            """
+            f"""
             SELECT c.state, c.outcome, c.resolved_at, n.is_sample,
                    CASE WHEN c.resolved_at IS NOT NULL THEN n.attempted_at END AS attempted_at,
-                   s.ndr_id IS NOT NULL AS slot_booked, r.first_reply_at, count(*) AS n
+                   s.ndr_id IS NOT NULL AS slot_booked, r.first_reply_at,
+                   {WANTS_PERSON_SQL} AS wants_person, count(*) AS n
             FROM conversation c
             JOIN ndr n ON n.ndr_id = c.ndr_id
             LEFT JOIN (
@@ -162,7 +172,7 @@ def load_metrics() -> Metrics:
                 WHERE m.author = 'customer' AND m.created_at >= mn.attempted_at
                 GROUP BY 1
             ) r ON r.conversation_id = c.id
-            GROUP BY 1, 2, 3, 4, 5, 6, 7
+            GROUP BY 1, 2, 3, 4, 5, 6, 7, 8
             """
         ).fetchall()
         msg_row = conn.execute(

@@ -724,6 +724,39 @@ def test_the_first_reply_after_the_failure_is_the_one_that_counts() -> None:
     assert load_metrics().replied == before.replied + 1
 
 
+def test_a_complaint_stays_with_the_desk_after_the_bot_books_until_someone_steps_in(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(chat, "_llm_client", lambda: LLMClient(provider="off"))
+    ndr_id, awb = _ids()
+    repo.upsert_ndr_batch([_event(ndr_id, awb)])
+    conv = _chat(ndr_id)
+    conv_id = str(conv["id"])
+
+    def say(text: str) -> int:
+        return len(chat.post_customer_message(conv["token"], chat.MessageIn(text=text)).messages)
+
+    def flagged() -> bool:
+        rows = list_conversations_db(status="desk", q="", limit=200)
+        return any(r["id"] == conv_id and r["wants_person"] for r in rows)
+
+    before = load_metrics()
+    assert say("I want to complain to your manager") == 1
+    assert say("hello?") == 0
+    assert say(f"{_open_days()[0]:%A} morning") == 1
+    assert say("yes") == 1
+    process_once(client=FakeTMS())
+    assert _chat(ndr_id)["state"] == "resolved"
+    assert flagged()
+    after = load_metrics()
+    assert after.rescued == before.rescued + 1
+    assert after.desk_replied == before.desk_replied + 1
+
+    api_takeover(conv_id, "asha")
+    assert not flagged()
+    assert load_metrics().desk_replied == before.desk_replied
+
+
 def _open_days() -> list[datetime]:
     """Tomorrow to 3 days ahead, without the Sunday."""
     days = [now_ist() + timedelta(days=n) for n in (1, 2, 3)]

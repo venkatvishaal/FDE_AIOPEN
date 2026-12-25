@@ -60,11 +60,16 @@ The first two can only be proven with live deliveries. The pilot build measures 
 - Choosing the courier or planning routes
 - Delivery dates beyond 3 days ahead, or on Sundays
 
+## Why not buy SmartNDR?
+
+[Delhivery SmartNDR](https://help.delhivery.com/docs/smartndr) (read 25 Dec 2026) uses WhatsApp for 90 minutes, then up to 3 AI calls in English or Hindi, for INR 5 per attempt. It says clients saw 6 to 10% lower COD returns. Its page does not mention address changes. We add Tamil and Hinglish, a security question before a parcel moves to another region, and a receipt for every action. Our messages and calls are still simulated. If a pilot cannot beat that result, buying is the better choice.
+
 ## Risks
 
 | Risk | What we do about it |
 |---|---|
 | The TMS fails, or applies a write and loses the reply | The same Idempotency-Key on every retry; read the shipment before sending again; after 6 tries it goes to the desk |
+| Real AI phone calls bring telecom rules (caller registration and declaration) | The pilot makes none. Legal must confirm the rules first |
 | Customer data reaches an AI provider | Names, phones, pincodes and addresses are masked, and the model is not called while an address is expected |
 | Someone redirects a parcel by changing its address | A pincode in another region needs the last 4 digits of the registered phone; a second change goes to the desk |
 | The model misreads a customer | It only suggests; fixed rules decide, and only the customer's own clear yes books anything |

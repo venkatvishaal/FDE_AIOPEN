@@ -49,6 +49,8 @@ ACTION_OF_INTENT = {
     "rto_not_wanted": "rto",
 }
 
+NEEDS_A_PERSON = "needs a person"
+
 OUTCOME_OF_ACTION = {
     "reattempt": "reattempt_scheduled",
     "address_update": "address_updated",
@@ -82,6 +84,9 @@ class AgentState:
     awaiting_step_up: bool = False
     step_up_passed: bool = False
     step_up_asked_again: bool = False  # one repeat of the step-up question per chat
+    wants_person: bool = (
+        False  # asked for a person or complained; the desk sees it until it steps in
+    )
     in_flight: bool = False  # the outbox has not confirmed the last action yet
     asked_again: bool = False  # the last reply was not understood and we asked once more
     address_changes: int = 0
@@ -180,6 +185,12 @@ def _execute_action(
         conv.outcome = "opted_out"
         return render_safe(conv.language, "opt_out_confirmed", **fmt)
     return render_safe(conv.language, "clarify", **fmt)
+
+
+def bot_can_go_on(text: str) -> bool:
+    """ "Tomorrow evening" from a customer waiting for a person: the rules read a clear request."""
+    parsed = parse(text)
+    return parsed.intent in ACTION_OF_INTENT and parsed.confidence >= 0.9
 
 
 def _done(conv: AgentState, action_type: str) -> bool:
@@ -394,7 +405,7 @@ def handle_turn(
         # A customer who comes back after an angry message still has a parcel: give them a person.
         conv.customer_turns.append(text)
         conv.state = "desk"
-        conv.outcome = "needs a person"
+        conv.outcome = NEEDS_A_PERSON
         reply = render_safe(conv.language, "handoff_desk", **_base_fmt(conv))
         conv.bot_messages.append(reply)
         return [reply]
@@ -708,7 +719,8 @@ def handle_turn(
 
     if intent == "needs_person":
         conv.state = "desk"
-        conv.outcome = "needs a person"
+        conv.outcome = NEEDS_A_PERSON
+        conv.wants_person = True
         reply = render_safe(conv.language, "handoff_desk", **fmt)
         conv.bot_messages.append(reply)
         return [reply]
@@ -864,7 +876,7 @@ def handle_turn(
 
     if intent == "unclear" and llm_failed:
         conv.state = "desk"
-        conv.outcome = "needs a person"
+        conv.outcome = NEEDS_A_PERSON
         reply = render_safe(conv.language, "handoff_desk", **fmt)
         conv.bot_messages.append(reply)
         return [reply]

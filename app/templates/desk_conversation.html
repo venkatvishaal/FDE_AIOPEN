@@ -8,6 +8,7 @@
       <h2>{{ conv.brand }}</h2>
       {% if conv.is_sample %}<span class="badge badge-sample">Sample</span>{% endif %}{% if conv.is_test %}<span class="badge badge-sample">Test chat</span>{% endif %}
       <span class="badge badge-{{ conv.cutoff.tone }}">{{ conv.cutoff.label }}</span>
+      {% if conv.wants_person %}<span class="badge badge-desk">Asked for a person</span>{% endif %}
       <span class="badge {% if locked or conv.state == 'desk' %}badge-desk{% else %}badge-muted{% endif %}" id="lock-badge">
         {%- if mine %}You are handling this{% elif locked %}{{ conv.lock_by }} is handling this{% elif conv.state == 'desk' %}Waiting for the desk{% else %}With the bot{% endif -%}
       </span>

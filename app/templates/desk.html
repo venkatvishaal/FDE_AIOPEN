@@ -101,7 +101,7 @@
             <strong>{{ c.brand }}</strong>
             <span class="badge badge-{{ c.cutoff.tone }}">{{ c.cutoff.label }}</span>
           </span>
-          <span class="meta">{{ filter_options.reason.get(c.reason_code, c.reason_code) }}, attempt {{ c.attempt_no }}, {{ filter_options.language.get(c.language, c.language) }}{% if c.is_sample %}, Sample{% endif %}{% if c.is_test %}, Test chat{% endif %}</span>
+          <span class="meta">{{ filter_options.reason.get(c.reason_code, c.reason_code) }}, attempt {{ c.attempt_no }}, {{ filter_options.language.get(c.language, c.language) }}{% if c.is_sample %}, Sample{% endif %}{% if c.is_test %}, Test chat{% endif %}{% if c.wants_person %}, <strong>asked for a person</strong>{% endif %}</span>
           <span class="conv-snippet">{{ c.last_text or "No messages yet" }}</span>
           <span class="strip-wrap">
             <span class="strip-text muted">AWB &hellip;{{ (c.awb or "")[-4:] }}</span>

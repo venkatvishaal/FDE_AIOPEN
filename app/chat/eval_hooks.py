@@ -272,7 +272,7 @@ def send_message(conversation_id: str, body: routes.MessageIn) -> HookReply:
         received = now_ist()
         stopped = _stopped(chat)
         side = None if stopped else eval_store.desk_side(conversation_id, chat.desk_seen)
-        held, from_desk = _desk_holds(chat, side, received), side[1] if side else []
+        held, from_desk = _desk_holds(chat, side, received, text), side[1] if side else []
         chat.desk_seen += len(from_desk)
         replies = _turn(chat, conversation_id, text, held)
         # The desk's own replies are stored already.
@@ -286,13 +286,17 @@ def send_message(conversation_id: str, body: routes.MessageIn) -> HookReply:
     return HookReply(messages=[HookMessage(text=t) for t in [*from_desk, *replies]])
 
 
-def _desk_holds(chat: _Chat, side: tuple[dict[str, Any], list[str]] | None, now: datetime) -> bool:
+def _desk_holds(
+    chat: _Chat, side: tuple[dict[str, Any], list[str]] | None, now: datetime, text: str
+) -> bool:
     """The customer chat's rule. Without a stored copy, a hand-off is all we know of."""
-    if side is None:
-        return chat.agent.state == "desk"
-    held = routes._desk_owns(side[0], now)
-    if not held and chat.agent.state == "desk":
-        chat.agent.state = "awaiting_reply"  # the desk released the chat to the bot
+    agent = chat.agent
+    stored = side[0] if side else {"owner": "desk", "state": agent.state, "outcome": agent.outcome}
+    held = routes._desk_owns(stored, now, text)
+    if (until := stored.get("lock_until")) and until > now:
+        agent.wants_person = False  # a person stepped in
+    if not held and agent.state == "desk":
+        agent.state = "awaiting_reply"  # the desk released the chat, or the customer moved on
     return held
 
 

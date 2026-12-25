@@ -131,7 +131,8 @@ _INTRO_RE = re.compile(
 # "Wrong house number", "you have the old address". Like _INTRO_RE, it only trims line1.
 _COMPLAINT_RE = re.compile(
     r"^(?:(?:the|my|mera|hamara|मेरा|हमारा|என்)\s+)?(?:"
-    r"(?:wrong|incorrect|old|galat)\s+(?:house|flat|door|street|address|makaa?n|ghar)(?:\s+(?:no|number))?"
+    r"(?:wrong|incorrect|old|galat|purana|purani)\s+(?:house|flat|door|street|address|pata|makaa?n|ghar)"
+    r"(?:\s+(?:no|number))?(?:\s+(?:hai|tha))?"
     r"|(?:house|flat|door|street|address)(?:\s+(?:no|number))?\s+(?:is|was)\s+(?:wrong|incorrect|old)"
     r"|(?:makaa?n|ghar|flat|house|pata|address)(?:\s+ka)?(?:\s+(?:no\.?|number))?\s+galat"
     r"(?:\s+(?:likha|diya))?(?:\s+(?:hai|tha))?(?:\s+(?:bhai|bhaiya))?"
@@ -150,6 +151,19 @@ _WRONG_RE = re.compile(
 )
 _DOOR_NEXT_RE = re.compile(
     r"(?:(?:it(?:['’]?s|\s+is)|naya(?:\s+wala)?|नया(?:\s+वाला)?)\s+)?(?P<door>[a-z]{0,3}[-/]?\d)",
+    re.IGNORECASE,
+)
+# "We are at Tower C, Flat 1104" and "hum B-204 ... mein rehte hain": a number must follow soon.
+_HOME_RE = re.compile(
+    r"^(?:(?:so|and|now|ab|abhi|अब|இப்போ|இப்ப)\s+)?(?:"
+    r"(?:we|i)(?:(?:'re|'m|\s+are|\s+am)(?:\s+(?:now|living|staying))?|\s+(?:now\s+)?(?:live|stay))"
+    r"\s+(?:at|in)\s+(?=(?:\S+\s+){0,4}\S*\d)"
+    r"|(?:hum|main|mai|हम|मैं|நாங்கள்|நாங்க|நான்)\s+(?=(?:\S+\s+)?\S*\d))",
+    re.IGNORECASE,
+)
+_HOME_TAIL_RE = re.compile(
+    r"\s+(?:(?:me|mein|pe|par|में|पर)\s+)?(?:reht[eai]\s+(?:hain|hai|hoon|hun|hu|h)|"
+    r"रहत[ेाी]\s+(?:हैं|है|हूँ|हूं)|இருக்க(?:ோம்|ிறோம்|ேன்|ிறேன்))[\s,।.]*$",
     re.IGNORECASE,
 )
 # "12 Hill Road near Bandra church", without a comma. Read only once a street is known.
@@ -214,14 +228,18 @@ def _drop_spoken_lead_in(line1: str) -> str:
     for start in _SENTENCE_START_RE.finditer(line1):
         before = _TIME_AGO_RE.sub("", _GREETING_RE.sub("", line1[: start.start()]))
         door = _DOOR_NEXT_RE.match(line1, start.end())
-        if door and _WRONG_RE.search(before) and not re.search(r"[\d,]", before):
-            best = line1[door.start("door") :]
+        home = _HOME_RE.match(line1[start.end() :])
+        if (door or home) and _WRONG_RE.search(before) and not re.search(r"[\d,]", before):
+            best = line1[door.start("door") if door else start.end() + home.end() :]
             continue
         if _MAYBE_ADDRESS_RE.search(before):
             break
         rest = sentence = line1[start.end() :]
         while intro := (
-            _INTRO_RE.match(rest) or _PREFIX_RE.match(rest) or _COMPLAINT_RE.match(rest)
+            _INTRO_RE.match(rest)
+            or _PREFIX_RE.match(rest)
+            or _COMPLAINT_RE.match(rest)
+            or _HOME_RE.match(rest)
         ):
             rest = rest[intro.end() :]
         if rest != sentence and (re.search(r"\d", rest) or _STREET_HINT_RE.search(rest)):
@@ -337,6 +355,7 @@ def parse_address(text: str) -> ParsedAddress | None:
 
     if pincode:  # the TMS takes the city as its own field
         body = _CITY_TAIL_RE.sub("", body)
+    body = _HOME_TAIL_RE.sub("", body)
 
     landmark: str | None = None
     for pat in _LANDMARK_PATTERNS:

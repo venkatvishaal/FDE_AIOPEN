@@ -206,6 +206,27 @@ def test_a_handed_over_chat_reaches_the_desk_and_its_reply_comes_back(hooks: Hoo
     assert hooks.saved[-1][2] == ["customer"]
 
 
+def test_a_customer_who_complained_can_still_book_unless_a_person_has_the_chat(
+    hooks: Hooks,
+) -> None:
+    awb = hooks.ndr()
+    cid = hooks.start(awb)["conversation_id"]
+    assert "support desk" in hooks.say(cid, "I want to complain to your manager")[0]
+    assert hooks.say(cid, "hello?") == []  # a person will answer that
+    hooks.desk = {
+        "owner": "desk",
+        "state": "desk",
+        "outcome": "needs a person",
+        "lock_until": NOW + timedelta(minutes=15),
+    }
+    assert hooks.say(cid, "tomorrow evening") == []
+    hooks.desk = None
+    assert "evening" in hooks.say(cid, "tomorrow evening")[0]
+    assert hooks.tms.shipments[awb]["next_attempt"] is None  # still needs a yes
+    hooks.say(cid, "yes")
+    assert hooks.tms.shipments[awb]["next_attempt"] == {"date": "2026-12-22", "slot": "evening"}
+
+
 def test_takeover_silences_the_bot_until_release(hooks: Hooks) -> None:
     cid = hooks.start(hooks.ndr())["conversation_id"]
     row = {"owner": "desk", "state": "awaiting_reply", "outcome": None}
