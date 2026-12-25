@@ -64,6 +64,7 @@ def test_jinja_autoescapes_script_in_chat_message(monkeypatch: Any) -> None:
     ]
     monkeypatch.setattr(chat_routes, "get_conversation_by_token", lambda _t: conv)
     monkeypatch.setattr(chat_routes, "list_messages", lambda _id: msgs)
+    monkeypatch.setattr(chat_routes, "get_pii", lambda _id: {})
     chat_routes.chat_rate_limiter.reset()
 
     from app.main import app
