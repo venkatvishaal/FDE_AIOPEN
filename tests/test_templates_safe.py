@@ -4,10 +4,13 @@ import json
 import re
 from pathlib import Path
 
+import pytest
 from jinja2 import Environment, FileSystemLoader
 
+from app.agent.address import parse_address
 from app.agent.parser import parse
 from app.agent.replies import is_allowed_payment_url
+from app.chat import routes
 from app.chat.channel import load_messages
 from app.policy.promises import find_promise
 
@@ -60,6 +63,24 @@ def test_quick_replies_are_understood_in_every_language() -> None:
             ("reattempt", 2, "morning"),
             ("confirm_yes", None, None),
         ], lang
+
+
+def test_the_sample_address_is_read_in_every_language() -> None:
+    for lang in ("en", "hi", "hinglish", "ta"):
+        got = parse_address(load_messages(lang)["sample_address"].format(pincode="500095"))
+        assert got and got.line1 and got.landmark and got.pincode == "500095", lang
+
+
+def test_only_a_sample_chat_shows_the_registered_digits(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(routes, "get_pii", lambda _id: {"phone": "+91 98765 43210"})
+    ui = load_messages("en")
+    conv = {"ndr_id": "N1", "is_sample": True, "city": "Hyderabad", "pincode": "500095"}
+    help_ = routes._sample_help({**conv, "reason_code": "ADDRESS_ISSUE"}, ui)
+    assert help_ and "3210" in help_["note"] and "98765" not in help_["note"]
+    assert help_["address"].endswith("500095")
+    other = routes._sample_help({**conv, "reason_code": "COD_NOT_READY"}, ui)
+    assert other and other["address"] == ""
+    assert routes._sample_help({**conv, "is_sample": False}, ui) is None
 
 
 def test_chat_page_labels_follow_the_customer_language() -> None:

@@ -42,7 +42,7 @@ def city_for_pincode(city: str, pincode: str) -> str:
 
 
 def verify_step_up(answer: str, conversation: Mapping[str, Any]) -> bool:
-    """Match the last 4 digits of the registered phone, a fact the chat page never shows."""
+    """Match the last 4 digits of the registered phone, a fact only sample chat pages show."""
     last4 = str(conversation.get("phone_last4") or "")
     digits = "".join(str(int(ch)) for ch in answer or "" if ch.isdecimal())
     return len(last4) == 4 and digits == last4

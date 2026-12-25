@@ -271,6 +271,21 @@ def try_voice_call(request: Request) -> HTMLResponse | RedirectResponse:
     return _landing(request, "All sample chats are in use. Please try again in a few minutes.", 503)
 
 
+def _sample_help(conv: dict[str, Any], ui: dict[str, str]) -> dict[str, str] | None:
+    """What a visitor needs to play this customer: the answer to the step-up question, and an
+    address to send. Only for sample parcels: a real chat page must never show either."""
+    if not conv.get("is_sample"):
+        return None
+    phone = re.sub(r"\D", "", str(get_pii(conv["ndr_id"]).get("phone") or ""))
+    if not phone:
+        return None
+    asks_address = conv["reason_code"] == "ADDRESS_ISSUE"
+    return {
+        "note": ui["sample_note"].format(city=conv["city"], phone_last4=phone[-4:]),
+        "address": ui["sample_address"].format(pincode=conv["pincode"]) if asks_address else "",
+    }
+
+
 @router.get("/c/{token}", response_class=HTMLResponse)
 def chat_page(request: Request, token: str) -> HTMLResponse:
     _enforce_rate_limit(token)
@@ -278,13 +293,15 @@ def chat_page(request: Request, token: str) -> HTMLResponse:
     if not conv:
         raise HTTPException(status_code=404, detail="Conversation not found")
     messages = _ensure_first_message(conv)
+    ui = load_messages(conv["language"])
     return templates.TemplateResponse(
         request=request,
         name="chat.html",
         context={
             "conv": conv,
             "messages": messages,
-            "ui": load_messages(conv["language"]),
+            "ui": ui,
+            "sample": _sample_help(conv, ui),
             "ringing": _is_ringing(conv, now_ist()),
         },
     )

@@ -280,6 +280,16 @@ def test_try_chat_offers_unused_samples_first() -> None:
     assert repo.get_random_sample_token() is not None
 
 
+def test_try_chat_starts_with_a_chat_that_asks_for_a_day() -> None:
+    (address, _), (day, _) = _samples(2)
+    with get_conn() as conn:
+        conn.execute("UPDATE ndr SET reason_code = 'ADDRESS_ISSUE' WHERE ndr_id = %s", (address,))
+        conn.execute(
+            "UPDATE ndr SET reason_code = 'FUTURE_DELIVERY_REQUESTED' WHERE ndr_id = %s", (day,)
+        )
+    assert {repo.get_random_sample_token() for _ in range(15)} == {_chat(day)["token"]}
+
+
 def test_reset_reopens_used_samples_but_not_stops_returns_or_actions_being_sent() -> None:
     (booked, awb), (stopped, awb2), (returned, awb3), (sending, awb4) = _samples(4)
     (real, _) = _ids()

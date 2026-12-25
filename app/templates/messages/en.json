@@ -48,6 +48,8 @@
   "tone_warm": "We are happy to help.",
   "request_queued": "Sending your request to the courier now. We will confirm here as soon as it is recorded.",
   "ask_pincode_missing": "Please also share the 6-digit pincode for this address.",
+  "sample_note": "Sample parcel, going to {city}. The mobile number registered on it ends in {phone_last4}. Real customers never see this note.",
+  "sample_address": "Flat 12, Lake View Road, near City Hospital, {pincode}",
   "quick_replies": "tomorrow morning | tomorrow evening | day after tomorrow morning | yes",
   "reply_hint": "Type your reply, or STOP",
   "send_failed": "Message not sent. Tap to retry.",

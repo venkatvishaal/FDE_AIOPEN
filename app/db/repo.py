@@ -310,7 +310,8 @@ def reset_sample_chats() -> int:
 
 
 def get_random_sample_token() -> str | None:
-    """An unused sample chat, or any sample once all of them are used."""
+    """An unused sample chat, or any sample once all are used. First those that ask for a day,
+    because the quick replies answer that question."""
     with get_conn() as conn:
         row = conn.execute(
             f"""
@@ -318,7 +319,9 @@ def get_random_sample_token() -> str | None:
             FROM ndr n
             JOIN conversation c ON c.ndr_id = n.ndr_id
             WHERE n.is_sample = true
-            ORDER BY ({_UNUSED_SQL}) DESC, random()
+            ORDER BY ({_UNUSED_SQL}) DESC,
+                     n.reason_code IN ('CUSTOMER_NOT_REACHABLE', 'FUTURE_DELIVERY_REQUESTED') DESC,
+                     random()
             LIMIT 1
             """
         ).fetchone()
@@ -365,7 +368,8 @@ def get_conversation_by_token(token: str) -> dict[str, Any] | None:
             SELECT c.id, c.ndr_id, c.token, c.language, c.state, c.owner, c.outcome,
                    c.lock_until, c.address_changes, c.agent_state,
                    n.awb, n.brand, n.item_name, n.cod_amount, n.payment_mode,
-                   n.reason_code, n.attempt_no, n.city, n.is_sample, n.preferred_language,
+                   n.reason_code, n.attempt_no, n.city, n.pincode, n.is_sample,
+                   n.preferred_language,
                    EXISTS (
                        SELECT 1 FROM opt_out o
                        JOIN pii_vault p ON p.phone_hash = o.phone_hash

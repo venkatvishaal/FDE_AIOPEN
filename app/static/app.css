@@ -339,6 +339,7 @@ fieldset:disabled .desk-input, fieldset:disabled .desk-input::placeholder { colo
 .chat-page .label { border: 1px solid var(--rule); margin-bottom: 20px; }
 .chat-page .label h1 { font-size: 18px; line-height: 24px; }
 .never-ask { grid-column: 1 / -1; padding: 10px 20px; border-top: 1px solid var(--rule); color: var(--rescued); background: var(--rescued-copy); border-radius: 0 0 11px 11px; font-weight: 550; }
+.sample-note { margin: -8px 0 20px; font-size: 14px; line-height: 20px; color: var(--muted); }
 #error-banner { margin-top: 12px; width: 100%; }
 
 .composer-fixed { position: fixed; bottom: 0; left: 0; right: 0; }

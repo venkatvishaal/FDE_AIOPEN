@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import uuid
 from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal
 
@@ -72,12 +73,15 @@ def compute_cutoff_strip(
     time_label = f"{hrs} h {rem} m"
 
     if state == "resolved" and outcome != "rto_initiated":
-        return {"width_pct": 100.0, "tone": "rescued", "label": "Rescued", "time_label": "Booked"}
+        done = "Booked" if outcome == "reattempt_scheduled" else "Updated"
+        return {"width_pct": 100.0, "tone": "rescued", "label": "Rescued", "time_label": done}
     if state == "desk" or outcome in {"rto_initiated", "write_failed"}:
         lbl = "RTO" if outcome == "rto_initiated" else "Desk needed"
         return {"width_pct": width_pct, "tone": "returned", "label": lbl, "time_label": time_label}
     if state == "opted_out":
         return {"width_pct": 0.0, "tone": "muted", "label": "Opted out", "time_label": "Stopped"}
+    if state == "closed":
+        return {"width_pct": 0.0, "tone": "muted", "label": "Closed", "time_label": "Ended"}
     if state == "awaiting_reply" or attempt_no >= 2 or mins_left < 60:
         return {
             "width_pct": width_pct,
@@ -195,6 +199,10 @@ def build_timeline(
 
 
 def get_conversation_detail_db(conv_id: str) -> dict[str, Any] | None:
+    try:
+        uuid.UUID(conv_id)
+    except ValueError:
+        return None  # no chat has such an id, and Postgres would raise on it
     with get_conn() as conn:
         row = conn.execute(
             """

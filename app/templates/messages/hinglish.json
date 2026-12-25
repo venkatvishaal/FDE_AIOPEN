@@ -48,6 +48,8 @@
   "tone_warm": "Aapki madad karke humein khushi hogi.",
   "request_queued": "Aapka request abhi courier ko bheja ja raha hai. Darj hote hi hum yahin confirm karenge.",
   "ask_pincode_missing": "Kripya is address ka 6-digit pincode bhi bhejein.",
+  "sample_note": "Sample parcel, jo {city} ja raha hai. Is par registered mobile number ke last 4 digits {phone_last4} hain. Asli customers ko yeh note kabhi nahi dikhta.",
+  "sample_address": "Flat 12, Lake View Road, City Hospital ke paas, {pincode}",
   "quick_replies": "kal subah | kal shaam | parso subah | haan",
   "reply_hint": "Apna reply likhein, ya STOP",
   "send_failed": "Message nahi gaya. Dobara bhejne ke liye tap karein.",

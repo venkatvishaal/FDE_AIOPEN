@@ -174,10 +174,23 @@ def test_cutoff_strip_states() -> None:
     assert rescued["tone"] == "rescued"
     assert rescued["width_pct"] == 100.0
     assert rescued["label"] == "Rescued"
+    assert rescued["time_label"] == "Booked"
+
+    # No day is booked yet after these two.
+    for outcome in ("address_updated", "prepaid_requested"):
+        fixed = desk_routes.compute_cutoff_strip("resolved", 1, outcome, now=now)
+        assert (fixed["label"], fixed["time_label"]) == ("Rescued", "Updated")
+
+    closed = desk_routes.compute_cutoff_strip("closed", 2, "close_politely", now=now)
+    assert (closed["tone"], closed["label"], closed["time_label"]) == ("muted", "Closed", "Ended")
 
     stopped = desk_routes.compute_cutoff_strip("opted_out", 1, "opted_out", now=now)
     assert stopped["tone"] == "muted"
     assert stopped["label"] == "Opted out"
+
+
+def test_a_malformed_chat_id_is_not_found() -> None:
+    assert desk_routes.get_conversation_detail_db("x") is None
 
 
 def test_desk_can_update_address_after_handoff(monkeypatch: Any) -> None:

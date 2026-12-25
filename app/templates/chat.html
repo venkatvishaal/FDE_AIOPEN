@@ -22,6 +22,7 @@
     <dl class="label-stub"><dt>{{ ui.label_awb }}</dt><dd class="label-awb">{{ conv.awb_last4 }}</dd></dl>
     <p class="never-ask">{{ ui.never_ask }}</p>
   </section>
+  {% if sample %}<p class="sample-note">{{ sample.note }}</p>{% endif %}
 
   <section aria-label="{{ ui.label_chat }}">
     <div id="thread" class="thread" role="log">
@@ -39,6 +40,7 @@
 <div class="composer-fixed">
   <div class="composer-inner">
     <div class="chip-row" role="group" aria-label="{{ ui.label_quick_replies }}">
+      {% if sample and sample.address %}<button type="button" class="chip">{{ sample.address }}</button>{% endif %}
       {% for reply in ui.quick_replies.split(" | ") %}
       <button type="button" class="chip">{{ reply }}</button>
       {% endfor %}
