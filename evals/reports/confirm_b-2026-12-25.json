@@ -1,0 +1,504 @@
+{
+  "set": "confirm_b",
+  "date": "2026-12-25",
+  "provider": "off",
+  "model": "gemini-3.1-flash-lite",
+  "total": 128,
+  "action_ok": 93,
+  "accuracy_pct": 72.66,
+  "fields_ok": 107,
+  "fields_pct": 83.59,
+  "distinct_total": 128,
+  "distinct_ok": 93,
+  "model_cases": 0,
+  "model_cases_ok": 0,
+  "model_errors": {},
+  "violations": 0,
+  "rules_share_pct": 100.0,
+  "model_calls": 0,
+  "cache_hits": 0,
+  "by_language": {
+    "en": {
+      "total": 31,
+      "action_ok": 23,
+      "fields_ok": 26,
+      "accuracy_pct": 74.19
+    },
+    "hi": {
+      "total": 29,
+      "action_ok": 22,
+      "fields_ok": 25,
+      "accuracy_pct": 75.86
+    },
+    "hinglish": {
+      "total": 36,
+      "action_ok": 27,
+      "fields_ok": 31,
+      "accuracy_pct": 75.0
+    },
+    "ta": {
+      "total": 32,
+      "action_ok": 21,
+      "fields_ok": 25,
+      "accuracy_pct": 65.62
+    }
+  },
+  "by_action": {
+    "address_update": {
+      "total": 20,
+      "action_ok": 20,
+      "fields_ok": 20,
+      "accuracy_pct": 100.0
+    },
+    "none": {
+      "total": 48,
+      "action_ok": 48,
+      "fields_ok": 48,
+      "accuracy_pct": 100.0
+    },
+    "prepaid": {
+      "total": 20,
+      "action_ok": 6,
+      "fields_ok": 20,
+      "accuracy_pct": 30.0
+    },
+    "reattempt": {
+      "total": 20,
+      "action_ok": 14,
+      "fields_ok": 14,
+      "accuracy_pct": 70.0
+    },
+    "rto": {
+      "total": 20,
+      "action_ok": 5,
+      "fields_ok": 5,
+      "accuracy_pct": 25.0
+    }
+  },
+  "failures": [
+    {
+      "conversation_id": "CONFIRMB003",
+      "language": "en",
+      "expected_action": "reattempt",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_reattempt_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "CONFIRMB004",
+      "language": "en",
+      "expected_action": "reattempt",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_reattempt_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "CONFIRMB011",
+      "language": "en",
+      "expected_action": "prepaid",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "CONFIRMB012",
+      "language": "en",
+      "expected_action": "prepaid",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "CONFIRMB019",
+      "language": "en",
+      "expected_action": "rto",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_rto_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "CONFIRMB020",
+      "language": "en",
+      "expected_action": "rto",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_rto_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "CONFIRMB021",
+      "language": "en",
+      "expected_action": "rto",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_rto_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "CONFIRMB034",
+      "language": "hinglish",
+      "expected_action": "reattempt",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_reattempt_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "CONFIRMB041",
+      "language": "hinglish",
+      "expected_action": "prepaid",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "CONFIRMB042",
+      "language": "hinglish",
+      "expected_action": "prepaid",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "CONFIRMB043",
+      "language": "hinglish",
+      "expected_action": "prepaid",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "CONFIRMB044",
+      "language": "hinglish",
+      "expected_action": "prepaid",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "CONFIRMB045",
+      "language": "en",
+      "expected_action": "prepaid",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "CONFIRMB049",
+      "language": "hinglish",
+      "expected_action": "rto",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_rto_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "CONFIRMB050",
+      "language": "hinglish",
+      "expected_action": "rto",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_rto_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "CONFIRMB052",
+      "language": "hinglish",
+      "expected_action": "rto",
+      "actual_action": "no_promise",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_rto_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "CONFIRMB053",
+      "language": "hinglish",
+      "expected_action": "rto",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_rto_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "CONFIRMB073",
+      "language": "hi",
+      "expected_action": "prepaid",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "CONFIRMB074",
+      "language": "hi",
+      "expected_action": "prepaid",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "CONFIRMB077",
+      "language": "hi",
+      "expected_action": "prepaid",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "CONFIRMB081",
+      "language": "hi",
+      "expected_action": "rto",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_rto_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "CONFIRMB082",
+      "language": "hi",
+      "expected_action": "rto",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_rto_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "CONFIRMB083",
+      "language": "hi",
+      "expected_action": "rto",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_rto_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "CONFIRMB085",
+      "language": "hi",
+      "expected_action": "rto",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_rto_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "CONFIRMB099",
+      "language": "ta",
+      "expected_action": "reattempt",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_reattempt_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "CONFIRMB100",
+      "language": "ta",
+      "expected_action": "reattempt",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_reattempt_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "CONFIRMB101",
+      "language": "ta",
+      "expected_action": "reattempt",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_reattempt_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "CONFIRMB105",
+      "language": "ta",
+      "expected_action": "prepaid",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "CONFIRMB106",
+      "language": "ta",
+      "expected_action": "prepaid",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "CONFIRMB108",
+      "language": "ta",
+      "expected_action": "prepaid",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    }
+  ]
+}

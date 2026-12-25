@@ -89,6 +89,7 @@ def run_replay(*, use_fake: bool = True, chaos: bool = False) -> dict[str, Any]:
         tms: Any = FakeTMS(
             fail_500_rate=0.05 if chaos else 0.0,
             timeout_rate=0.20 if chaos else 0.0,
+            lost_reply_rate=0.10 if chaos else 0.0,
             seed=77,
         )
         signing_key = REPLAY_SIGNING_KEY
@@ -239,8 +240,8 @@ def run_replay(*, use_fake: bool = True, chaos: bool = False) -> dict[str, Any]:
         "duplicates": duplicates,
         "elapsed_minutes": elapsed_min,
         "tms_calls": reads_sent + writes_sent,
-        "http_429": 0,
-        "http_5xx": max(0, writes_sent - confirmed - failed) if use_fake else 0,
+        # Counted by the fake only; the live client does not count them.
+        "faults": dict(tms.faults) if use_fake else None,
     }
 
     REPORTS_DIR.mkdir(parents=True, exist_ok=True)
@@ -253,7 +254,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Replay NDRs through the agent and signed outbox.")
     parser.add_argument("--fake", action="store_true", help="Run against in-memory FakeTMS")
     parser.add_argument(
-        "--chaos", action="store_true", help="Inject 20%% timeouts (and 5%% 500s on fake)"
+        "--chaos",
+        action="store_true",
+        help="On the fake: 20%% timeouts, 5%% 500s, 10%% saved writes with a lost reply",
     )
     args = parser.parse_args()
 

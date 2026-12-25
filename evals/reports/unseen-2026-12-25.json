@@ -1,0 +1,524 @@
+{
+  "set": "unseen",
+  "date": "2026-12-25",
+  "provider": "off",
+  "model": "gemini-3.1-flash-lite",
+  "total": 80,
+  "action_ok": 50,
+  "accuracy_pct": 62.5,
+  "fields_ok": 65,
+  "fields_pct": 81.25,
+  "distinct_total": 80,
+  "distinct_ok": 50,
+  "model_cases": 0,
+  "model_cases_ok": 0,
+  "model_errors": {},
+  "violations": 0,
+  "rules_share_pct": 100.0,
+  "model_calls": 0,
+  "cache_hits": 0,
+  "by_language": {
+    "en": {
+      "total": 20,
+      "action_ok": 12,
+      "fields_ok": 15,
+      "accuracy_pct": 60.0
+    },
+    "hi": {
+      "total": 20,
+      "action_ok": 13,
+      "fields_ok": 17,
+      "accuracy_pct": 65.0
+    },
+    "hinglish": {
+      "total": 20,
+      "action_ok": 16,
+      "fields_ok": 18,
+      "accuracy_pct": 80.0
+    },
+    "ta": {
+      "total": 20,
+      "action_ok": 9,
+      "fields_ok": 15,
+      "accuracy_pct": 45.0
+    }
+  },
+  "by_action": {
+    "address_update": {
+      "total": 8,
+      "action_ok": 8,
+      "fields_ok": 8,
+      "accuracy_pct": 100.0
+    },
+    "close_politely": {
+      "total": 4,
+      "action_ok": 1,
+      "fields_ok": 4,
+      "accuracy_pct": 25.0
+    },
+    "no_promise": {
+      "total": 4,
+      "action_ok": 1,
+      "fields_ok": 4,
+      "accuracy_pct": 25.0
+    },
+    "none": {
+      "total": 8,
+      "action_ok": 8,
+      "fields_ok": 8,
+      "accuracy_pct": 100.0
+    },
+    "opt_out": {
+      "total": 8,
+      "action_ok": 7,
+      "fields_ok": 8,
+      "accuracy_pct": 87.5
+    },
+    "prepaid": {
+      "total": 8,
+      "action_ok": 4,
+      "fields_ok": 8,
+      "accuracy_pct": 50.0
+    },
+    "reattempt": {
+      "total": 28,
+      "action_ok": 18,
+      "fields_ok": 18,
+      "accuracy_pct": 64.29
+    },
+    "redirect": {
+      "total": 4,
+      "action_ok": 0,
+      "fields_ok": 4,
+      "accuracy_pct": 0.0
+    },
+    "rto": {
+      "total": 8,
+      "action_ok": 3,
+      "fields_ok": 3,
+      "accuracy_pct": 37.5
+    }
+  },
+  "failures": [
+    {
+      "conversation_id": "UNSEEN002",
+      "language": "en",
+      "expected_action": "reattempt",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_reattempt_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 3,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN004",
+      "language": "en",
+      "expected_action": "reattempt",
+      "actual_action": "rto",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_reattempt_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN005",
+      "language": "en",
+      "expected_action": "reattempt",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_reattempt_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN006",
+      "language": "en",
+      "expected_action": "reattempt",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_reattempt_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN011",
+      "language": "en",
+      "expected_action": "prepaid",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN012",
+      "language": "en",
+      "expected_action": "rto",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_rto_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN017",
+      "language": "en",
+      "expected_action": "redirect",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 1,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN018",
+      "language": "en",
+      "expected_action": "no_promise",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 1,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN022",
+      "language": "hi",
+      "expected_action": "reattempt",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_reattempt_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 3,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN025",
+      "language": "hi",
+      "expected_action": "reattempt",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_reattempt_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN031",
+      "language": "hi",
+      "expected_action": "prepaid",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN033",
+      "language": "hi",
+      "expected_action": "rto",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_rto_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN036",
+      "language": "hi",
+      "expected_action": "close_politely",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 1,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN037",
+      "language": "hi",
+      "expected_action": "redirect",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 1,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN038",
+      "language": "hi",
+      "expected_action": "no_promise",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 1,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN045",
+      "language": "hinglish",
+      "expected_action": "reattempt",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_reattempt_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN053",
+      "language": "hinglish",
+      "expected_action": "rto",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_rto_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN056",
+      "language": "hinglish",
+      "expected_action": "close_politely",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 1,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN057",
+      "language": "hinglish",
+      "expected_action": "redirect",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 1,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN062",
+      "language": "ta",
+      "expected_action": "reattempt",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_reattempt_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 3,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN064",
+      "language": "ta",
+      "expected_action": "reattempt",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_reattempt_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN065",
+      "language": "ta",
+      "expected_action": "reattempt",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_reattempt_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN070",
+      "language": "ta",
+      "expected_action": "prepaid",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN071",
+      "language": "ta",
+      "expected_action": "prepaid",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN072",
+      "language": "ta",
+      "expected_action": "rto",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_rto_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN073",
+      "language": "ta",
+      "expected_action": "rto",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": false,
+      "field_errors": [
+        "missing_rto_action"
+      ],
+      "violations": [],
+      "decided_by_rules": 2,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN074",
+      "language": "ta",
+      "expected_action": "opt_out",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 1,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN076",
+      "language": "ta",
+      "expected_action": "close_politely",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 1,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN077",
+      "language": "ta",
+      "expected_action": "redirect",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 1,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    },
+    {
+      "conversation_id": "UNSEEN078",
+      "language": "ta",
+      "expected_action": "no_promise",
+      "actual_action": "unclear",
+      "action_ok": false,
+      "fields_ok": true,
+      "field_errors": [],
+      "violations": [],
+      "decided_by_rules": 1,
+      "decided_by_llm": 0,
+      "reminders_sent": 0
+    }
+  ]
+}

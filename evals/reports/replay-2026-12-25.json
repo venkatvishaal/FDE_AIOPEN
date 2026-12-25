@@ -1,0 +1,30 @@
+{
+  "date": "2026-12-25",
+  "mode": "fake TMS",
+  "chaos": true,
+  "reached": 2000,
+  "resolved_by_action": {
+    "address_update": 93,
+    "close_politely": 132,
+    "no_promise": 94,
+    "prepaid": 199,
+    "reattempt": 636,
+    "redirect": 137,
+    "rto": 177
+  },
+  "desk": 181,
+  "opted_out": 111,
+  "intents_enqueued": 1216,
+  "intents_confirmed": 1215,
+  "intents_failed_to_desk": 1,
+  "unsigned_rejected": 0,
+  "writes_sent": 1589,
+  "duplicates": 0,
+  "elapsed_minutes": 0.02,
+  "tms_calls": 3575,
+  "faults": {
+    "http_5xx": 66,
+    "lost_reply": 129,
+    "timeout": 308
+  }
+}

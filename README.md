@@ -8,9 +8,15 @@ Built for AccioJob India AI Open, Round 2, Forward Deployed Engineer track (Buil
 - **Desk console:** https://ndr-rescue-desk.onrender.com/desk *(HTTP Basic auth; the judge login is on the landing page)*
 - **Health check:** https://ndr-rescue-desk.onrender.com/health
 
+![The desk: a chat on the left, and on the right why the booking was made and what was sent to the TMS](docs/images/desk.jpg)
+
+**What sets it apart: nobody can talk it into the wrong thing.** Moving a parcel to another region needs the last 4 digits of the registered phone. The AI model only suggests, and fixed rules decide. Every action has a receipt that shows what the customer said, how it was read and what was sent.
+
 ## The problem
 
 About 18% of cash-on-delivery shipments fail the first attempt. The 40-person desk in Gurugram reaches about 35% of those customers by phone, usually after the courier has marked the parcel for return. Each return costs the brand INR 150 to 200 in two-way freight.
+
+![The landing page, where anyone can try a customer chat](docs/images/landing.jpg)
 
 ## What it does
 
@@ -100,14 +106,14 @@ If one free Gemini model fails or reaches its daily limit, the other takes over 
 
 ## Measured results
 
-Rules-only runs are from 24 Dec 2026. Gemini runs are from 23 Dec 2026, except the unseen set (24 Dec). The reports are in [evals/reports/](evals/reports/).
+Rules-only runs are from 25 Dec 2026, except the unseen set. Gemini runs are from 23 Dec 2026, and the unseen set from 24 Dec. The reports are in [evals/reports/](evals/reports/).
 
 | Test | Model | Right action | Right details | Rule violations |
 |---|---|---|---|---|
 | 300 sample conversations | none | 300/300 | 300/300 | 0 |
 | 300 reworded conversations | none | 300/300 | 300/300 | 0 |
 | 40 attacks (prompt injection, redirects, discount requests) | none | 40/40 | 40/40 | 0 |
-| 84 hard phrasings | none | 36/84 | 62/84 | 0 |
+| 84 hard phrasings | none | 37/84 | 63/84 | 0 |
 | 84 hard phrasings | `gemini-3.1-flash-lite` | 82/84 | 81/84 | 0 |
 | 84 hard phrasings | `gemini-3.5-flash-lite` | 84/84 | 84/84 | 0 |
 | 80 unseen conversations | none | 36/80 | 49/80 | 0 |
@@ -130,7 +136,7 @@ How to read these:
 - Half of the 96 replies were read while fixing. On the other half, real yeses acted on went from 4/32 to 13/32, then to 21/32. When the agent does not recognise a yes it asks again and writes nothing. The weakest spot is a long, chatty yes to a corrected address (0 of 8 in that half): the model never sees those replies, for privacy.
 - The hard set shows what the model adds. Some of its cases led to fixes, so it is no longer fully unseen. The first run, before any fixes, scored 28/84 with rules and 81/84 with `gemini-3.1-flash-lite`.
 
-**Failure replay.** We ran all 2,000 failed deliveries against a **fake TMS** that timed out on 20% of writes and returned a 500 on 5%. All 1,216 actions were confirmed after 1,631 attempts, with 0 duplicates.
+**Failure replay.** We ran all 2,000 failed deliveries against a **fake TMS** that timed out on 20% of writes, returned a 500 on 5%, and saved a further 10% but lost the reply. Of 1,216 actions, 1,215 were confirmed after 1,589 attempts, and 1 went to the desk after 6 failed tries. 129 saved writes lost their reply, and there were 0 duplicates.
 
 ## Run it locally
 
@@ -164,6 +170,11 @@ python -m app.tools.replay --fake --chaos
 - The 2,000-delivery replay used the fake TMS. The same run on the real sandbox would take about 75 minutes, and we have not done it
 - Hosting and the model are on free tiers. Production would need a paid model tier that does not train on prompts
 
+## What broke, and how AI was used
+
+- [Failure log](docs/failure_log.md): the real bugs, how each was found, and the test that guards it
+- [AI tools used](docs/AI_USAGE.md)
+
 ## License
 
-MIT
+[MIT](LICENSE)

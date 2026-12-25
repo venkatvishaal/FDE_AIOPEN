@@ -73,7 +73,7 @@ def _call_gemini(
     from google import genai
     from google.genai import types
 
-    client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=15_000))
+    client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=10_000))
     resp = client.models.generate_content(
         model=model,
         contents=masked_prompt,

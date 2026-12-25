@@ -349,6 +349,16 @@ _UNTIL_RE = re.compile(
     re.IGNORECASE,
 )
 
+# "Tomorrow evening, I won't be home in the morning": the second part says when not to come.
+_AWAY_RE = re.compile(
+    r"(?<!not )\bbusy\b|\bnot\s+(?:at\s+)?(?:home|there|available|around|free|possible)\b|"
+    r"\b(?:won't|can't|cannot|will\s+not|isn't|aren't)\b|\b(?:i'm|i\s+am|will\s+be)\s+(?:out|away)\b|"
+    r"\b(?:nahi|nahin)\b(?!\s+toh?\b)|\bbah(?:a)?r\b|नहीं?(?![\u0900-\u097f]|\s+तो)|बाहर|व्यस्त|"
+    r"மாட்டேன்|மாட்டோம்|முடியாது|வெளியே|இல்லை(?![\u0b80-\u0bff])|\b(?:maa?tt?en|mudiyaa?(?:dhu|thu|du))\b",
+    re.IGNORECASE,
+)
+_CLAUSE_RE = re.compile(r"[,.;!?।\n]|\b(?:but|because|lekin|kyunki)\b|लेकिन|क्योंकि|ஆனால்")
+
 # Clock times, read only when no part of the day is named. Hours follow SLOT_END_HOUR in the
 # rules gate: "after 5" is evening. "Before 5" could be either slot, so it is left open.
 _CLOCK_RE = re.compile(
@@ -553,6 +563,9 @@ def _days_and_slots(text: str) -> tuple[list[int | Weekday], list[Slot]]:
         named = days(without_until) or named
     if len(slots) > 1:
         slots = _found(without_until, _SLOT_PATTERNS) or slots
+    if len(slots) > 1:
+        present = " , ".join(c for c in _CLAUSE_RE.split(without_until) if not _AWAY_RE.search(c))
+        slots = _found(present, _SLOT_PATTERNS) or slots
     if len(named) > 1:  # "I was out today, come tomorrow"
         named = [day for day in named if day != 0]
     if not slots and (clock := _clock_slot(without_until)):
@@ -572,6 +585,11 @@ def _extract_day_weekday_slot(
     day = days[0] if len(days) == 1 else None
     slot = slots[0] if len(slots) == 1 else None
     return (None, day, slot) if isinstance(day, str) else (day, None, slot)
+
+
+def slots_named(text: str) -> list[Slot]:
+    """Every part of the day in the message, wanted or not."""
+    return _found(text, _SLOT_PATTERNS)
 
 
 def _names_day_and_slot(text: str) -> bool:
@@ -828,6 +846,27 @@ _BRING_IT_RE = re.compile(
 _TAKE_BACK_RE = re.compile(
     r"\b(?:back|return|cancel|wapas|wapis|thiruppi)\b|वापस|வாபஸ்|திருப்பி", re.IGNORECASE
 )
+
+
+# "Send it back" as a sentence of its own. "Cancel it" could mean the return, so it is not here.
+_RETURN_ORDER_RE = re.compile(
+    r"(?:(?:so|then|just|please|pls|haan|bas|हाँ|हां|बस|ஆமா|ஆமாம்)\s+)*(?:"
+    r"(?:send|take)\s+(?:it|this)\s+back|return\s+(?:it|this)|"
+    r"(?:ise\s+|isko\s+)?wapas\s+(?:le\s+ja(?:o|iye)|bhej\s+(?:do|dijiye)|kar\s+(?:do|dijiye))|"
+    r"(?:इसे\s+|इसको\s+)?वापस\s+(?:ले\s+जा(?:ओ|इए)|भेज\s+(?:दो|दीजिए)|कर\s+(?:दो|दीजिए))|"
+    r"திருப்பி\s+(?:அனுப்பு(?:ங்க|ங்கள்)|அனுப்பிடுங்க|எடுத்துக்கோங்க)|"
+    r"thiruppi\s+anupp?(?:unga|idunga))(?:\s+(?:please|pls|now|bhai|ji))*",
+    re.IGNORECASE,
+)
+
+
+def repeats_return(text: str) -> bool:
+    """ "I told you I didn't order it. Send it back", said to "shall we return it?"."""
+    text = text.replace("’", "'")
+    rest = _NOT_WANTED_RE.sub(" ", _RTO_NOT_ORDERED_RE.sub(" ", text))
+    return not _DOUBT_RE.search(rest) and any(
+        _RETURN_ORDER_RE.fullmatch(part.strip()) for part in re.split(r"[,.;!।\n]", text)
+    )
 
 
 # The model never sees a reply to an address question, so these rules decide alone: every word must

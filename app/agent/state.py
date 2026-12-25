@@ -15,6 +15,8 @@ from app.agent.parser import (
     is_yes_repeating_offer,
     opens_with_plain_yes,
     parse,
+    repeats_return,
+    slots_named,
     wants_it_brought,
     yes_stands_alone,
 )
@@ -528,6 +530,7 @@ def handle_turn(
             )
         )
         or (intent == pending["type"] == "reattempt" and is_yes_naming_a_slot(text) and same_slot())
+        or (ACTION_OF_INTENT.get(intent) == pending["type"] == "rto" and repeats_return(text))
     ):
         intent = "confirm_yes"
 
@@ -584,6 +587,10 @@ def handle_turn(
             )
             if model_res is not None:
                 conv.decided_by_llm += 1
+                # With two parts of the day named, the model may only choose one of them.
+                said = slots_named(text)
+                if len(said) > 1 and model_res.slot not in said:
+                    model_res = model_res.model_copy(update={"slot": None})
                 # The model may read a reply, but only an explicit yes can authorise a write.
                 read = "unclear" if model_res.intent == "confirm_yes" else model_res.intent
                 # "Yes. Also ask them to ring the bell": the customer's own yes is complete,

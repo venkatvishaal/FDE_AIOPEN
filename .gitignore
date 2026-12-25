@@ -18,6 +18,8 @@ docs/*
 !docs/discovery.md
 !docs/CLIENT_NOTE.md
 !docs/AI_USAGE.md
+!docs/failure_log.md
+!docs/images/
 
 # Local agent configs and internal workflow files
 .agents/

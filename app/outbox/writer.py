@@ -298,6 +298,23 @@ def _already_applied(shipment: dict[str, Any], action: dict[str, Any]) -> bool:
     return kind == "opt_out" and shipment.get("opted_out") is True
 
 
+def _landed(client: Any, intent: dict[str, Any]) -> bool:
+    """After a timeout the write may be in the TMS: ask the shipment."""
+    try:
+        return _already_applied(client.get_shipment(str(intent["awb"])), intent["action"])
+    except Exception as exc:
+        logger.warning(
+            json.dumps(
+                {
+                    "event": "shipment_check_failed",
+                    "intent_id": intent["intent_id"],
+                    "error": type(exc).__name__,
+                }
+            )
+        )
+        return False
+
+
 def process_once(
     *,
     store: Any | None = None,
@@ -324,30 +341,11 @@ def process_once(
             logger.warning(json.dumps({"event": "intent_rejected", "intent_id": iid}))
             continue
 
-        # After a timeout the write may have landed: confirm it from the shipment if so.
         prev_error = str(intent.get("last_error") or "")
-        if prev_error.startswith("timeout:"):
-            try:
-                shipment = active_client.get_shipment(str(intent["awb"]))
-                applied = _already_applied(shipment, intent["action"])
-            except Exception as read_exc:
-                applied = False
-                logger.warning(
-                    json.dumps(
-                        {
-                            "event": "shipment_check_failed",
-                            "intent_id": iid,
-                            "error": type(read_exc).__name__,
-                        }
-                    )
-                )
-
-            if applied:
-                active_store.mark_confirmed(
-                    intent, attempts=int(intent["attempts"]), http_status=200
-                )
-                stats["confirmed"] += 1
-                continue
+        if prev_error.startswith("timeout:") and _landed(active_client, intent):
+            active_store.mark_confirmed(intent, attempts=int(intent["attempts"]), http_status=200)
+            stats["confirmed"] += 1
+            continue
 
         next_attempt = int(intent.get("attempts") or 0) + 1
         try:
@@ -360,7 +358,11 @@ def process_once(
             # Outcome unknown (timeout, network, unreadable reply): the same key is safe to resend.
             kind = "timeout" if isinstance(exc, httpx.TimeoutException) else "network"
             err_tag = f"{kind}:{type(exc).__name__}"
-            if next_attempt >= MAX_ATTEMPTS:
+            if next_attempt >= MAX_ATTEMPTS and _landed(active_client, intent):
+                # No try is left to find out later that the last one was saved.
+                active_store.mark_confirmed(intent, attempts=next_attempt, http_status=200)
+                stats["confirmed"] += 1
+            elif next_attempt >= MAX_ATTEMPTS:
                 active_store.mark_failed(
                     intent, attempts=next_attempt, last_status=None, last_error=err_tag
                 )

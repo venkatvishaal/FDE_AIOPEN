@@ -1,6 +1,6 @@
 # Note to Ritu Malhotra, Head of Last-Mile Operations, Dellivery
 
-NDR rescue desk pilot, updated 24 Dec 2026
+NDR rescue desk pilot, updated 25 Dec 2026
 
 ## 1. What you can use on Monday
 
@@ -15,9 +15,9 @@ Your team sees every chat in one list, with the time left before the 09:00 couri
 | Your 300 sample conversations | 300 correct, in all four languages |
 | 300 reworded versions | 300 correct |
 | 40 attempts to trick it | 40 handled safely, with no wrong bookings and no promises |
-| Your 2,000 failed deliveries, with a test system failing about 1 write in 4 | 1,216 actions booked, none twice |
+| Your 2,000 failed deliveries, with a test system failing or losing about 1 reply in 3 | 1,215 of 1,216 actions booked, none twice; 1 went to the desk |
 
-Please don't read the first row as a forecast. We tuned the system on those samples. On 84 harder messages it got 36 right with fixed rules alone, and 82 to 84 with the AI model helping. Real customers will find phrasings we have not seen, and those chats go to your team.
+Please don't read the first row as a forecast. We tuned the system on those samples. On 84 harder messages it got 37 right with fixed rules alone, and 82 to 84 with the AI model helping. Real customers will find phrasings we have not seen, and those chats go to your team.
 
 The 2,000-delivery test ran on our copy of your TMS, not the real sandbox.
 
@@ -39,7 +39,9 @@ If someone moves a parcel to another region, we ask for the last 4 digits of the
 
 ## 5. Cost per rescued shipment
 
-We estimate **under INR 1** per rescue, against your limit of INR 10. That assumes 2 or 3 WhatsApp messages at INR 0.145 each, plus the AI model at list price. The pilot itself runs on free tiers.
+One chat costs **under INR 1**: 2 or 3 WhatsApp messages at INR 0.145 each, plus the AI model at list price.
+
+The cost **per rescue** is higher, because we also pay for messages to customers who never reply. The desk showed **INR 7.79** on 25 December, against your limit of INR 10. That comes from only 4 rescues on sample data, so expect it to move. It falls as more customers reply. The pilot itself runs on free tiers.
 
 ## 6. What we did not do
 

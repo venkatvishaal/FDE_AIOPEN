@@ -47,7 +47,7 @@ _BARE_PINCODE_TAIL_RE = re.compile(r",\s*(\d{4,6})\s*[।.]?\s*$")
 # Landmark extraction (near X, landmark X, X ke paas, X के पास, X அருகில்)
 _LANDMARK_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r",\s*(?:near|landmark|opp(?:osite)?)\s+([^,।]+)$", re.IGNORECASE),
-    re.compile(r",\s*([^,।]+?)\s+(?:ke\s+paas|ke\s+pas|के\s+पास|அருகில்)$", re.IGNORECASE),
+    re.compile(r",\s*([^,।]+?)\s+(?:ke\s+pa+s+|के\s+पास|அருகில்|pakkath(?:ula|il))$", re.IGNORECASE),
     # "Behind" and "in front of" stay in the landmark: the courier needs to know which side.
     re.compile(
         r",\s*([^,।]+?\s+(?:ke\s+(?:peeche|piche|pichhe|peechhe|saa?mne|bagal(?:\s+(?:mein|me))?)|"
@@ -106,7 +106,7 @@ def _names_street(text: str) -> bool:
 # message is an address: "the right one is 5 pm" is not one.
 _INTRO_RE = re.compile(
     r"^(?:"
-    r"(?:(?:so|and|now|please\s+note|here\s+is|here's)\s+)?"
+    r"(?:(?:so|and|now|(?:please|kindly)\s+note|here\s+is|here's)\s+)?"
     r"(?:(?:(?:please|kindly)\s+)?(?:use|(?:send|deliver|bring)\b[^.,:;!?।\d]*?\bto)\s+)?"
     r"(?:(?:the|my|our)\s+)?(?:new|correct|right|updated|current|actual)\s+"
     r"(?:address\b(?:\s+is\b)?|(?:place|one|home|location)(?:\s+is\b|\s*:))"
@@ -128,6 +128,32 @@ _INTRO_RE = re.compile(
     r")(?=[\s.,:;!।\-])[\s.,:;!।\-]*",
     re.IGNORECASE,
 )
+# "Wrong house number", "you have the old address". Like _INTRO_RE, it only trims line1.
+_COMPLAINT_RE = re.compile(
+    r"^(?:(?:the|my|mera|hamara|मेरा|हमारा|என்)\s+)?(?:"
+    r"(?:wrong|incorrect|old|galat)\s+(?:house|flat|door|street|address|makaa?n|ghar)(?:\s+(?:no|number))?"
+    r"|(?:house|flat|door|street|address)(?:\s+(?:no|number))?\s+(?:is|was)\s+(?:wrong|incorrect|old)"
+    r"|(?:makaa?n|ghar|flat|house|pata|address)(?:\s+ka)?(?:\s+(?:no\.?|number))?\s+galat"
+    r"(?:\s+(?:likha|diya))?(?:\s+(?:hai|tha))?(?:\s+(?:bhai|bhaiya))?"
+    r"|you\s+(?:have|are\s+using|used)\s+(?:(?:the|my|an?)\s+)?(?:old|wrong)\s+address"
+    r"|(?:i|we)(?:'ve|\s+have)?(?:\s+just)?\s+(?:moved|shifted)\s+to(?=\s+(?:flat\s+|house\s+)?\S*\d)"
+    r"|sahi\s+(?:number\s+)?hai|सही\s+(?:नंबर\s+)?है"
+    r"|(?:पता|मकान\s+नंबर|घर\s+का\s+नंबर)\s+(?:गलत|ग़लत)(?:\s+लिखा)?\s+है"
+    r"|(?:முகவரி|வீட்டு\s+(?:எண்|நம்பர்))\s+தவறு"
+    r")(?=[\s.,:;!।\-])[\s.,:;!।\-]*",
+    re.IGNORECASE,
+)
+# "The rider went to the wrong building. Its 14/2, 3rd Cross": a sentence that says something is
+# wrong and holds no digit or comma, then a door number.
+_WRONG_RE = re.compile(
+    r"\b(?:wrong|incorrect|old|galat|purana|purani|maathi)\b|गलत|ग़लत|पुराना|தப்பா|தவறு", re.IGNORECASE
+)
+_DOOR_NEXT_RE = re.compile(
+    r"(?:(?:it(?:['’]?s|\s+is)|naya(?:\s+wala)?|नया(?:\s+वाला)?)\s+)?(?P<door>[a-z]{0,3}[-/]?\d)",
+    re.IGNORECASE,
+)
+# "12 Hill Road near Bandra church", without a comma. Read only once a street is known.
+_NEAR_TAIL_RE = re.compile(r"\s+(?:near|opp(?:osite)?)\.?\s+([^,।]+)$", re.IGNORECASE)
 # "2 weeks ago": a digit that is not address text.
 _TIME_AGO = (
     r"(?<!\S)\d+\s+(?:(?:days?|weeks?|months?|years?)\s+(?:ago|back)\b"
@@ -187,10 +213,16 @@ def _drop_spoken_lead_in(line1: str) -> str:
     best = line1
     for start in _SENTENCE_START_RE.finditer(line1):
         before = _TIME_AGO_RE.sub("", _GREETING_RE.sub("", line1[: start.start()]))
+        door = _DOOR_NEXT_RE.match(line1, start.end())
+        if door and _WRONG_RE.search(before) and not re.search(r"[\d,]", before):
+            best = line1[door.start("door") :]
+            continue
         if _MAYBE_ADDRESS_RE.search(before):
             break
         rest = sentence = line1[start.end() :]
-        while intro := _INTRO_RE.match(rest) or _PREFIX_RE.match(rest):
+        while intro := (
+            _INTRO_RE.match(rest) or _PREFIX_RE.match(rest) or _COMPLAINT_RE.match(rest)
+        ):
             rest = rest[intro.end() :]
         if rest != sentence and (re.search(r"\d", rest) or _STREET_HINT_RE.search(rest)):
             best = rest
@@ -313,6 +345,11 @@ def parse_address(text: str) -> ParsedAddress | None:
             landmark = lm.group(1).strip(" ,.।:")
             body = (body[: lm.start()] + body[lm.end() :]).strip()
             break
+    else:
+        near = _NEAR_TAIL_RE.search(body)
+        if near and re.search(r"\d", body[: near.start()]) and _names_street(body[: near.start()]):
+            landmark = near[1].strip(" .।:")
+            body = body[: near.start()]
 
     line1 = _drop_spoken_lead_in(body).strip(" ,.।:") or None
     if line1 is None and pincode is None:

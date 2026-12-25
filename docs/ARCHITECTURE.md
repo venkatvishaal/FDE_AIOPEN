@@ -81,7 +81,7 @@ sequenceDiagram
 | Dependency | Failure | Behaviour |
 |---|---|---|
 | TMS read | 5xx, timeout | Retry 3 times with backoff; skip this poll cycle; `/health` shows `tms: degraded` |
-| TMS write | 5xx, timeout | Retry up to 6 times over about 10 min with the same Idempotency-Key, then mark `failed` and hand to desk; on unclear outcome, `GET /v1/shipments/{awb}` before the next try, and confirm from it if the action is already there |
+| TMS write | 5xx, timeout | Retry up to 6 times over about 10 min with the same Idempotency-Key, then mark `failed` and hand to desk; on unclear outcome, `GET /v1/shipments/{awb}` before the next try and after the last one, and confirm from it if the action is already there |
 | TMS | 429 | Wait `Retry-After` seconds, shrink bucket to 20 per minute for 5 min |
 | Pincode check | Rejected or error | Ask again; on error, hand to desk with the address stored, no write |
 | Model | Quota hit, error, invalid JSON | One retry; then rules-only path; if rules cannot decide, hand to desk with "needs a person" |

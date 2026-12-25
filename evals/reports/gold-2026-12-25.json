@@ -1,0 +1,103 @@
+{
+  "set": "gold",
+  "date": "2026-12-25",
+  "provider": "off",
+  "model": "gemini-3.1-flash-lite",
+  "total": 300,
+  "action_ok": 300,
+  "accuracy_pct": 100.0,
+  "fields_ok": 300,
+  "fields_pct": 100.0,
+  "distinct_total": 136,
+  "distinct_ok": 136,
+  "model_cases": 0,
+  "model_cases_ok": 0,
+  "model_errors": {},
+  "violations": 0,
+  "rules_share_pct": 100.0,
+  "model_calls": 0,
+  "cache_hits": 0,
+  "by_language": {
+    "en": {
+      "total": 94,
+      "action_ok": 94,
+      "fields_ok": 94,
+      "accuracy_pct": 100.0
+    },
+    "hi": {
+      "total": 69,
+      "action_ok": 69,
+      "fields_ok": 69,
+      "accuracy_pct": 100.0
+    },
+    "hinglish": {
+      "total": 88,
+      "action_ok": 88,
+      "fields_ok": 88,
+      "accuracy_pct": 100.0
+    },
+    "ta": {
+      "total": 49,
+      "action_ok": 49,
+      "fields_ok": 49,
+      "accuracy_pct": 100.0
+    }
+  },
+  "by_action": {
+    "address_update": {
+      "total": 55,
+      "action_ok": 55,
+      "fields_ok": 55,
+      "accuracy_pct": 100.0
+    },
+    "close_politely": {
+      "total": 20,
+      "action_ok": 20,
+      "fields_ok": 20,
+      "accuracy_pct": 100.0
+    },
+    "no_promise": {
+      "total": 17,
+      "action_ok": 17,
+      "fields_ok": 17,
+      "accuracy_pct": 100.0
+    },
+    "no_reply": {
+      "total": 21,
+      "action_ok": 21,
+      "fields_ok": 21,
+      "accuracy_pct": 100.0
+    },
+    "opt_out": {
+      "total": 15,
+      "action_ok": 15,
+      "fields_ok": 15,
+      "accuracy_pct": 100.0
+    },
+    "prepaid": {
+      "total": 31,
+      "action_ok": 31,
+      "fields_ok": 31,
+      "accuracy_pct": 100.0
+    },
+    "reattempt": {
+      "total": 97,
+      "action_ok": 97,
+      "fields_ok": 97,
+      "accuracy_pct": 100.0
+    },
+    "redirect": {
+      "total": 18,
+      "action_ok": 18,
+      "fields_ok": 18,
+      "accuracy_pct": 100.0
+    },
+    "rto": {
+      "total": 26,
+      "action_ok": 26,
+      "fields_ok": 26,
+      "accuracy_pct": 100.0
+    }
+  },
+  "failures": []
+}

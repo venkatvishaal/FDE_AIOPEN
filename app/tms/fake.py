@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import random
 import re
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -35,11 +36,14 @@ class FakeTMS:
         *,
         fail_500_rate: float = 0.0,
         timeout_rate: float = 0.0,
+        lost_reply_rate: float = 0.0,
         seed: int = 42,
         rejected_pincodes: set[str] | None = None,
     ) -> None:
         self.fail_500_rate = fail_500_rate
         self.timeout_rate = timeout_rate
+        self.lost_reply_rate = lost_reply_rate  # the write is saved, then its reply times out
+        self.faults: Counter[str] = Counter()
         self._rng = random.Random(seed)
         self.rejected_pincodes = (
             set(rejected_pincodes)
@@ -92,8 +96,10 @@ class FakeTMS:
         if self._scripted_write_outcomes:
             outcome = self._scripted_write_outcomes.pop(0)
             if outcome == "timeout":
+                self.faults["timeout"] += 1
                 raise httpx.ReadTimeout("Simulated TMS timeout", request=req)
             if isinstance(outcome, int) and outcome >= 500:
+                self.faults["http_5xx"] += 1
                 resp = httpx.Response(outcome, json={"error": "simulated_5xx"}, request=req)
                 raise httpx.HTTPStatusError(
                     f"Server error {outcome}",
@@ -104,8 +110,10 @@ class FakeTMS:
 
         roll = self._rng.random()
         if roll < self.timeout_rate:
+            self.faults["timeout"] += 1
             raise httpx.ReadTimeout("Simulated TMS timeout", request=req)
         if roll < self.timeout_rate + self.fail_500_rate:
+            self.faults["http_5xx"] += 1
             resp = httpx.Response(500, json={"error": "simulated_500"}, request=req)
             raise httpx.HTTPStatusError("Server error 500", request=req, response=resp)
 
@@ -173,6 +181,11 @@ class FakeTMS:
             },
         )
         self._idempotency[idempotency_key] = result
+        if self.lost_reply_rate and self._rng.random() < self.lost_reply_rate:
+            self.faults["lost_reply"] += 1
+            raise httpx.ReadTimeout(
+                "Simulated lost reply", request=httpx.Request("POST", f"https://fake.tms{url}")
+            )
         return result
 
     def list_ndrs(
